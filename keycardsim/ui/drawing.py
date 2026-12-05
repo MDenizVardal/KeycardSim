@@ -467,7 +467,7 @@ class Drawing:
         relay.setToolTip("relay channel: COM, NO; input active low")
         self._label("relay", 160, 64, relay, 8, LIGHT)
         contact = QGraphicsPathItem(_contact_path(False), frame)
-        contact.setPen(_pen(INK, 2))
+        contact.setPen(_pen(LIGHT, 2))  # drawn on the dark relay box
         lock = QGraphicsRectItem(108, 120, 100, 50, frame)
         lock.setPen(_pen(OUTLINE, 1))
         lock.setToolTip("12 V lock, 0.8 A, power to open")

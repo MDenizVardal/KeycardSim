@@ -33,6 +33,8 @@ DIODE_LABELS = {
     DiodeMode.BACKWARDS: "Backwards",
 }
 STATUS_COLORS = {Status.OK: "#15803d", Status.FLAGGED: "#dc2626", Status.NOTE: "#5f6b7a"}
+# Bar fills are lighter tints so the dark bar text stays readable.
+BAR_COLORS = {Status.OK: "#86efac", Status.FLAGGED: "#fca5a5", Status.NOTE: "#cbd5e1"}
 CHART_MS = 12.0
 CHART_TEXT = {
     DiodeMode.MISSING: "Arcs over: the current stops in microseconds",
@@ -178,7 +180,7 @@ class ElectricalView(QWidget):
         bar.setFormat(
             f"{name}: {now_text} · {worst:.2f} {unit} worst · limit {limit:g} {unit}"
         )
-        style = f"QProgressBar::chunk {{ background: {STATUS_COLORS[check.status]}; }}"
+        style = f"QProgressBar::chunk {{ background: {BAR_COLORS[check.status]}; }}"
         if self._styles.get(name) != style:
             self._styles[name] = style
             bar.setStyleSheet(style)
