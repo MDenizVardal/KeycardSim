@@ -30,13 +30,13 @@ from keycardsim.model.pins import (
 from keycardsim.model.rig import DoorState, RigState
 from keycardsim.ui.wiring import SUPPLY_Y, UNIT_H, UNIT_W, Router, Signal, unit_origin
 
-READER_KEY = 0  # QGraphicsItem.data() key that holds a reader's door id
+DOOR_KEY = 0  # QGraphicsItem.data() key on a door unit's frame: its door id (the drop target)
 GRID_COLUMNS = 4
 ARC_SECONDS = 0.4
 PHOTO_FLASH_SECONDS = 0.5
 
 INK, MUTED, LIGHT = "#1f2933", "#5f6b7a", "#e8ecf2"  # LIGHT: text on coloured parts
-CARD, CARD_EDGE, SHORT_FILL = "#f3f4f6", "#c7ccd4", "#fde2e2"
+CARD, CARD_EDGE, SHORT_FILL, DROP_EDGE = "#f3f4f6", "#c7ccd4", "#fde2e2", "#2563eb"
 BOARD, OUTLINE = "#1f6f43", "#0e1116"
 PIN_ON, PIN_OFF = "#ffd84d", "#3a3f4b"
 GREEN_ON, GREEN_OFF = "#3ddc84", "#bfe3cb"
@@ -164,6 +164,13 @@ class DoorUnit:
     loop: QGraphicsPathItem
     arc: QGraphicsSimpleTextItem
     frame: QGraphicsRectItem
+    highlighted: bool = False
+
+    def set_highlighted(self, on: bool) -> None:
+        """Outline the unit while a card is dragged over it."""
+        if on != self.highlighted:
+            self.highlighted = on
+            self.frame.setPen(_pen(DROP_EDGE, 3) if on else _pen(CARD_EDGE, 1))
 
 
 ROUTE_STYLE = {
@@ -243,6 +250,10 @@ class Drawing:
 
     def pin_point(self, physical: int) -> QPointF:
         return self.pins[physical].sceneBoundingRect().center()
+
+    def highlight(self, door_id: int | None) -> None:
+        for unit_id, unit in self.units.items():
+            unit.set_highlighted(unit_id == door_id)
 
     def _changed(self, item: object, key: str, value: object) -> bool:
         """True when value differs from the last one stored for this item and key."""
@@ -445,13 +456,14 @@ class Drawing:
         frame.setPos(origin)
         frame.setPen(_pen(CARD_EDGE, 1))
         frame.setBrush(QColor(CARD))
+        frame.setData(DOOR_KEY, door.id)
+        frame.setToolTip(f"Door {door.id}: drag a card from the tray onto this door to tap it")
         self._scene.addItem(frame)
         title = self._label(door.name, 8, 6, frame, 10)
         reader = QGraphicsRectItem(8, 30, 88, 56, frame)
         reader.setBrush(QColor("#1e4fa3"))
         reader.setPen(_pen(OUTLINE, 1))
-        reader.setData(READER_KEY, door.id)
-        reader.setToolTip(f"RC522 reader of door {door.id}: drop a card here")
+        reader.setToolTip(f"RC522 reader of door {door.id}: drop a card on this door")
         self._label("RC522", 30, 50, reader, 9, LIGHT)
         status = self._label("ready", 8, 92, frame, 8, MUTED)
         green = Lamp(QRectF(108, 34, 16, 16), GREEN_ON, GREEN_OFF, frame)

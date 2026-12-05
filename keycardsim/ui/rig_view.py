@@ -1,9 +1,10 @@
-"""Zoomable view of the drawn rig. Takes card drops on readers and clicks on the button."""
+"""Zoomable view of the drawn rig. Takes card drops anywhere on a door and clicks on the button."""
 
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import (
     QColor,
     QDragEnterEvent,
+    QDragLeaveEvent,
     QDragMoveEvent,
     QDropEvent,
     QPainter,
@@ -15,7 +16,7 @@ from PySide6.QtWidgets import QGraphicsScene, QGraphicsView
 
 from keycardsim.model.rig import Rig, RigState
 from keycardsim.ui.card_tray import UID_MIME
-from keycardsim.ui.drawing import READER_KEY, Drawing
+from keycardsim.ui.drawing import DOOR_KEY, Drawing
 
 ZOOM_STEP = 1.15
 
@@ -61,7 +62,7 @@ class RigView(QGraphicsView):
         for item in self.items(pos):
             current = item
             while current is not None:
-                door = current.data(READER_KEY)
+                door = current.data(DOOR_KEY)
                 if door is not None:
                     return int(door)
                 current = current.parentItem()
@@ -92,10 +93,19 @@ class RigView(QGraphicsView):
             event.acceptProposedAction()
 
     def dragMoveEvent(self, event: QDragMoveEvent) -> None:
-        if event.mimeData().hasFormat(UID_MIME):
+        """Accept only over a door, so the cursor shows where a card can go."""
+        door_id = self.door_at(event.position().toPoint())
+        self.drawing().highlight(door_id)
+        if door_id is not None and event.mimeData().hasFormat(UID_MIME):
             event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dragLeaveEvent(self, event: QDragLeaveEvent) -> None:
+        self.drawing().highlight(None)
 
     def dropEvent(self, event: QDropEvent) -> None:
+        self.drawing().highlight(None)
         door_id = self.door_at(event.position().toPoint())
         if door_id is None or self._rig is None or not event.mimeData().hasFormat(UID_MIME):
             event.ignore()

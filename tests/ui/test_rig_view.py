@@ -1,5 +1,6 @@
 from PySide6.QtCore import QByteArray, QMimeData, QPoint, QPointF, Qt
-from PySide6.QtGui import QDropEvent, QWheelEvent
+from PySide6.QtGui import QDragEnterEvent, QDragMoveEvent, QDropEvent, QWheelEvent
+from PySide6.QtWidgets import QApplication
 from pytestqt.qtbot import QtBot
 
 from keycardsim.model.devices import DiodeMode
@@ -50,6 +51,49 @@ def test_dropping_a_card_on_a_reader_taps_it_and_lights_the_green_led(qtbot: QtB
 def test_door_at_finds_the_reader_under_a_point(qtbot: QtBot) -> None:
     view, _ = make_view(qtbot)
     assert view.door_at(view.reader_point(2)) == 2
+
+
+def _point_on_lock(view: RigView, door_id: int) -> QPoint:
+    return view.mapFromScene(view.drawing().units[door_id].lock.sceneBoundingRect().center())
+
+
+def _card_mime(uid: str) -> QMimeData:
+    mime = QMimeData()
+    mime.setData(UID_MIME, QByteArray(uid.encode("ascii")))
+    return mime
+
+
+def test_a_card_dragged_onto_any_part_of_a_door_opens_it(qtbot: QtBot) -> None:
+    """Real event path: drag events go to the viewport, as they do under Windows."""
+    view, rig = make_view(qtbot)
+    mime = _card_mime("5A641007")
+    point = _point_on_lock(view, 2)
+    actions = Qt.DropAction.CopyAction | Qt.DropAction.MoveAction
+    buttons, mods = Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier
+    enter = QDragEnterEvent(QPointF(point), actions, mime, buttons, mods)
+    QApplication.sendEvent(view.viewport(), enter)
+    move = QDragMoveEvent(QPointF(point), actions, mime, buttons, mods)
+    QApplication.sendEvent(view.viewport(), move)
+    assert move.isAccepted()
+    assert view.drawing().units[2].highlighted
+    drop_event = QDropEvent(QPointF(point), actions, mime, buttons, mods)
+    QApplication.sendEvent(view.viewport(), drop_event)
+    assert not view.drawing().units[2].highlighted
+    rig.advance(0.1)
+    assert rig.state().doors[1].lock_open
+
+
+def test_dragging_over_empty_canvas_is_refused(qtbot: QtBot) -> None:
+    view, _ = make_view(qtbot)
+    actions = Qt.DropAction.CopyAction | Qt.DropAction.MoveAction
+    buttons, mods = Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier
+    corner = QPointF(QPoint(2, 2))
+    mime = _card_mime("3E640E07")
+    QApplication.sendEvent(view.viewport(), QDragEnterEvent(corner, actions, mime, buttons, mods))
+    move = QDragMoveEvent(corner, actions, mime, buttons, mods)
+    QApplication.sendEvent(view.viewport(), move)
+    assert not move.isAccepted()
+    assert not any(unit.highlighted for unit in view.drawing().units.values())
 
 
 def test_clicking_the_button_toggles_emergency(qtbot: QtBot) -> None:
