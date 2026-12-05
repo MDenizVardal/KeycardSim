@@ -28,7 +28,7 @@ class RigView(QGraphicsView):
         self.setDragMode(QGraphicsView.DragMode.ScrollHandDrag)
         self.setAcceptDrops(True)
         self.setTransformationAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
-        self._fitted = False
+        self._shown = False
         self._rig: Rig | None = None
         self._drawing: Drawing | None = None
 
@@ -51,7 +51,6 @@ class RigView(QGraphicsView):
         return self._drawing
 
     def fit(self) -> None:
-        self._fitted = True
         self.resetTransform()
         self.fitInView(self.sceneRect(), Qt.AspectRatioMode.KeepAspectRatio)
 
@@ -71,7 +70,8 @@ class RigView(QGraphicsView):
 
     def showEvent(self, event: QShowEvent) -> None:
         super().showEvent(event)
-        if not self._fitted:
+        if not self._shown:
+            self._shown = True
             self.fit()
 
     def wheelEvent(self, event: QWheelEvent) -> None:

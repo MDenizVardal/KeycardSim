@@ -151,3 +151,17 @@ def test_signal_wires_name_their_level(qtbot: QtBot) -> None:
 def test_every_bus_is_labelled(qtbot: QtBot) -> None:
     view, _ = make_view(qtbot, 7, Wiring.EXPANDER)
     assert {label.text() for label in view.drawing().bus_labels} == {"SPI", "5 V", "12 V", "I2C"}
+
+
+def test_a_rig_set_before_the_first_show_is_fitted_when_shown(qtbot: QtBot) -> None:
+    view = RigView()
+    qtbot.addWidget(view)
+    view.resize(1200, 800)
+    view.set_rig(Rig(2, Wiring.DIRECT))
+    before = view.transform()
+    view.show()
+    assert view.transform() != before
+    box = view.mapFromScene(view.sceneRect()).boundingRect()
+    viewport = view.viewport().rect()
+    assert viewport.contains(box)
+    assert box.width() >= 0.8 * viewport.width() or box.height() >= 0.8 * viewport.height()
