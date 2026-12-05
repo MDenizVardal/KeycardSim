@@ -1,0 +1,993 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Key Card Rig Simulator</title>
+<style>
+/* Layout idea: header and two tabs. Electrical check = results left, assumptions right.
+   Interactive rig = bench and doors left, desktop app right. One column below 960px. */
+:root {
+  color-scheme: light;
+  --page: #f9f9f7;
+  --surface: #fcfcfb;
+  --ink: #0b0b0b;
+  --ink-2: #52514e;
+  --muted: #898781;
+  --grid: #e1e0d9;
+  --axis: #c3c2b7;
+  --border: rgba(11, 11, 11, 0.10);
+  --accent: #2a78d6;
+  --btn: #1c5cab;
+  --on-btn: #ffffff;
+  --good: #0ca30c;
+  --warn: #fab219;
+  --bad: #d03b3b;
+  --snap-bg: #303236;
+  --snap-fg: #6b6f76;
+  --sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --page: #0d0d0d;
+    --surface: #1a1a19;
+    --ink: #f0efec;
+    --ink-2: #c3c2b7;
+    --grid: #2c2c2a;
+    --axis: #383835;
+    --border: rgba(255, 255, 255, 0.10);
+    --accent: #3987e5;
+    --btn: #3987e5;
+    --on-btn: #0b0b0b;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #0d0d0d;
+  --surface: #1a1a19;
+  --ink: #f0efec;
+  --ink-2: #c3c2b7;
+  --grid: #2c2c2a;
+  --axis: #383835;
+  --border: rgba(255, 255, 255, 0.10);
+  --accent: #3987e5;
+  --btn: #3987e5;
+  --on-btn: #0b0b0b;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; }
+body { background: var(--page); color: var(--ink); font: 14px/1.5 var(--sans); }
+h1, h2, h3, p { margin: 0; }
+h1 { font-size: 24px; line-height: 1.2; font-weight: 650; text-wrap: balance; }
+h2 { font-size: 16px; font-weight: 650; }
+h3 { font-size: 14px; font-weight: 650; }
+.mono { font-family: var(--mono); font-size: 12.5px; }
+.sub { color: var(--ink-2); font-size: 12.5px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.wrap { max-width: 1180px; margin: 0 auto; padding: 24px 16px 56px; display: grid; gap: 20px; }
+.head { display: grid; gap: 6px; }
+.head p { color: var(--ink-2); max-width: 70ch; }
+
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--grid); }
+.tab { font: inherit; font-weight: 600; color: var(--ink-2); background: none; border: 0; border-bottom: 2px solid transparent;
+       padding: 10px 14px; margin-bottom: -1px; cursor: pointer; }
+.tab[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+.stack { display: grid; gap: 16px; align-content: start; }
+
+.btn { font: inherit; font-weight: 600; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--axis);
+       background: var(--surface); color: var(--ink); cursor: pointer; }
+.btn:hover { background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
+.btn.primary { background: var(--btn); color: var(--on-btn); border-color: transparent; }
+.btn.primary:hover { background: color-mix(in srgb, var(--btn) 88%, var(--ink)); }
+.btn[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--surface)); }
+
+.badge { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; flex: none; }
+.badge svg { width: 12px; height: 12px; }
+.badge.ok { background: var(--good); color: #fff; }
+.badge.tight { background: var(--warn); color: #0b0b0b; }
+.badge.over { background: var(--bad); color: #fff; }
+.badge.info { background: var(--axis); color: var(--ink); }
+.pill { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; font-size: 12.5px; white-space: nowrap; }
+
+/* ---------- Electrical check ---------- */
+.elec { display: grid; gap: 20px; grid-template-columns: minmax(0, 1fr) 340px; grid-template-areas: "results controls"; align-items: start; }
+.elec-results { grid-area: results; }
+.elec-controls { grid-area: controls; }
+.summary { display: grid; gap: 10px; }
+.counts { display: flex; gap: 16px; flex-wrap: wrap; }
+.meters { display: grid; margin-top: 4px; }
+.meter { display: grid; gap: 6px; padding: 12px 0; border-top: 1px solid var(--grid); }
+.meter[data-s="ok"] { --fill: var(--accent); }
+.meter[data-s="tight"] { --fill: var(--warn); }
+.meter[data-s="over"] { --fill: var(--bad); }
+.m-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.m-label { font-weight: 600; }
+.bar { height: 8px; border-radius: 4px; background: color-mix(in srgb, var(--fill, var(--accent)) 20%, var(--surface)); overflow: hidden; }
+.bar > i { display: block; height: 100%; border-radius: 4px; background: var(--fill, var(--accent)); }
+.m-foot { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; color: var(--ink-2); font-size: 12.5px; }
+.m-val { color: var(--ink); font-weight: 600; }
+.m-action { font-size: 13px; padding-left: 10px; border-left: 2px solid var(--fill, var(--accent)); }
+
+.seg { display: flex; gap: 6px; flex-wrap: wrap; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+.tile { border: 1px solid var(--border); border-radius: 8px; padding: 12px; display: grid; gap: 2px; align-content: start; }
+.tile .l { font-size: 12.5px; color: var(--ink-2); }
+.tile .v { font-size: 22px; font-weight: 650; line-height: 1.25; }
+.tile .v.txt { font-size: 15px; }
+.tile .s { font-size: 12.5px; color: var(--ink-2); }
+
+#chart { position: relative; }
+#chart svg { display: block; width: 100%; height: 230px; overflow: visible; }
+#chart:focus-visible { outline-offset: 4px; border-radius: 4px; }
+.c-grid { stroke: var(--grid); stroke-width: 1; }
+.c-axis { stroke: var(--axis); stroke-width: 1; }
+.c-tick { fill: var(--ink-2); font: 11px var(--sans); }
+.c-line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.c-area { fill: var(--accent); opacity: 0.10; }
+.c-dot { fill: var(--accent); stroke: var(--surface); stroke-width: 2; }
+.c-cross { stroke: var(--axis); stroke-width: 1; }
+.c-label { fill: var(--ink-2); font: 11.5px var(--sans); }
+.tt { position: absolute; top: 8px; pointer-events: none; background: var(--surface); border: 1px solid var(--axis); border-radius: 8px;
+      padding: 6px 10px; min-width: 110px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12); }
+.tt .tv { font-weight: 650; display: flex; align-items: center; gap: 6px; }
+.tt .key { width: 12px; height: 2px; background: var(--accent); border-radius: 1px; }
+.tt .tt-t { font-size: 12px; color: var(--ink-2); }
+.chart-msg { border: 1px solid var(--grid); border-radius: 8px; padding: 14px; }
+.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
+.tbl th, .tbl td { text-align: left; padding: 6px 10px; border-top: 1px solid var(--grid); white-space: nowrap; }
+.tbl th { color: var(--ink-2); font-weight: 600; border-top: 0; }
+.tbl td.n { font-variant-numeric: tabular-nums; }
+.scroll-x { overflow-x: auto; }
+
+fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 14px; }
+legend { font-weight: 650; padding: 0; margin-bottom: 10px; }
+.ctl { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; align-items: baseline; }
+.ctl label { font-weight: 500; }
+.ctl output { font-variant-numeric: tabular-nums; font-weight: 600; }
+.ctl input[type="range"], .ctl select { grid-column: 1 / -1; width: 100%; }
+.ctl select { font: inherit; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--axis); background: var(--surface); color: var(--ink); }
+.ctl input[type="range"] { accent-color: var(--accent); margin: 4px 0; }
+.hint { grid-column: 1 / -1; font-size: 12.5px; color: var(--ink-2); }
+.sources { font-size: 13px; color: var(--ink-2); }
+.sources ul { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 4px; }
+.sources a { color: var(--accent); }
+.sources summary { cursor: pointer; font-weight: 600; color: var(--ink); }
+
+/* ---------- Interactive rig ---------- */
+.rig { display: grid; gap: 20px; grid-template-columns: minmax(0, 1fr) minmax(0, 500px); align-items: start; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.chip { font: inherit; text-align: left; display: grid; gap: 1px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--axis);
+        background: var(--surface); color: var(--ink); cursor: pointer; }
+.chip strong { font-weight: 650; }
+.chip[aria-pressed="true"] { border: 2px solid var(--accent); padding: 7px 9px; background: color-mix(in srgb, var(--accent) 12%, var(--surface)); }
+.bench-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 14px; }
+.emg { font: inherit; font-weight: 650; padding: 10px 14px; border-radius: 8px; border: 2px solid var(--bad); background: color-mix(in srgb, var(--bad) 10%, var(--surface));
+       color: var(--ink); cursor: pointer; display: inline-flex; align-items: center; gap: 8px; }
+.emg:hover { background: color-mix(in srgb, var(--bad) 20%, var(--surface)); }
+.emg i { width: 12px; height: 12px; border-radius: 50%; background: var(--bad); }
+.speed { display: inline-flex; gap: 6px; align-items: center; }
+.doors { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+.door { display: grid; gap: 12px; align-content: start; }
+.door-head { display: grid; gap: 8px; }
+.door dl { margin: 0; display: grid; grid-template-columns: 78px 1fr; gap: 8px 10px; align-items: start; }
+.door dt { color: var(--ink-2); font-size: 12.5px; padding-top: 1px; }
+.door dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.lockrow { display: flex; align-items: center; gap: 8px; font-weight: 650; }
+.lockrow svg { width: 20px; height: 20px; flex: none; }
+.timer { height: 6px; border-radius: 3px; margin-top: 6px; background: color-mix(in srgb, var(--accent) 20%, var(--surface)); overflow: hidden; }
+.timer i { display: block; height: 100%; width: 0; background: var(--accent); border-radius: 3px; }
+.leds { display: flex; gap: 14px; flex-wrap: wrap; }
+.led { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; }
+.led i { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--axis); }
+.led.g.on i { background: var(--good); border-color: var(--good); }
+.led.r.on i { background: var(--bad); border-color: var(--bad); }
+.rules { margin: 10px 0 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+.rules li { display: grid; grid-template-columns: 22px 1fr; gap: 8px; padding: 4px 8px; border-radius: 6px; border: 1px solid transparent; }
+.rules li.hit { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--surface)); font-weight: 600; }
+.rules li span:first-child { color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.pins td.lv { font-family: var(--mono); font-size: 12.5px; }
+.pins td.lv.low { font-weight: 700; }
+
+.app { padding: 0; overflow: hidden; }
+.titlebar { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--grid);
+            background: color-mix(in srgb, var(--ink) 4%, var(--surface)); font-weight: 650; }
+.titlebar .sub { font-weight: 400; }
+.app-body { padding: 16px; display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
+.tbl td.wrap { white-space: normal; min-width: 120px; }
+.app .tbl th, .app .tbl td { padding: 6px; }
+.banner { border: 2px solid var(--bad); border-radius: 8px; padding: 10px 12px; display: grid; gap: 8px; background: color-mix(in srgb, var(--bad) 10%, var(--surface)); }
+.banner .row { display: flex; gap: 8px; align-items: center; font-weight: 650; }
+.dtiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
+.dtile { border: 1px solid var(--border); border-radius: 8px; padding: 10px; display: grid; gap: 8px; }
+.dtile .lockrow { font-size: 13px; }
+.alerts { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.alert { display: grid; grid-template-columns: 80px 1fr; gap: 10px; border: 1px solid var(--border); border-radius: 8px; padding: 8px; }
+.alert svg { width: 80px; height: 60px; border-radius: 4px; display: block; }
+.alert p + p { color: var(--ink-2); font-size: 12.5px; }
+.empty { color: var(--ink-2); font-size: 13px; }
+
+@media (max-width: 960px) {
+  .elec { grid-template-columns: minmax(0, 1fr); grid-template-areas: "results" "controls"; }
+  .rig { grid-template-columns: minmax(0, 1fr); }
+}
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="head">
+    <h1>Key card rig simulator</h1>
+    <p>Two doors, two card readers and two locks on one Raspberry Pi 4. The electrical check uses the wiring from the build guide. The rig runs the access rules and shows what each part does.</p>
+  </header>
+
+  <div class="tabs" role="tablist" aria-label="Simulator views">
+    <button class="tab" role="tab" id="tab-electrical" aria-controls="view-electrical" aria-selected="true">Electrical check</button>
+    <button class="tab" role="tab" id="tab-rig" aria-controls="view-rig" aria-selected="false" tabindex="-1">Interactive rig</button>
+  </div>
+
+  <!-- ===================== ELECTRICAL CHECK ===================== -->
+  <section id="view-electrical" role="tabpanel" aria-labelledby="tab-electrical" class="elec">
+    <div class="elec-results stack">
+      <div class="card summary" aria-live="polite">
+        <h2>Load against limit</h2>
+        <p id="sum-text"></p>
+        <div class="counts" id="sum-counts"></div>
+        <div class="meters" id="meters"></div>
+      </div>
+
+      <div class="card stack">
+        <h2>Switching a lock off</h2>
+        <p class="sub">A lock is a coil. When the relay opens, the coil keeps pushing current and the voltage jumps until something conducts. The 1N4007 across each lock gives that current a path.</p>
+        <div class="seg" role="group" aria-label="Diode across the lock">
+          <button class="btn" type="button" data-diode="correct" aria-pressed="true">Correct: stripe to +12 V</button>
+          <button class="btn" type="button" data-diode="none" aria-pressed="false">No diode</button>
+          <button class="btn" type="button" data-diode="backwards" aria-pressed="false">Backwards</button>
+        </div>
+        <div class="tiles" id="fb-tiles"></div>
+        <div id="chart-wrap">
+          <div id="chart" tabindex="0" role="img" aria-label="Lock current after the relay opens"></div>
+          <div id="chart-msg" class="chart-msg" role="status" hidden></div>
+        </div>
+        <div>
+          <button class="btn" type="button" id="tbl-toggle" aria-expanded="false" aria-controls="tbl">Table view</button>
+          <div id="tbl" class="scroll-x" hidden></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="elec-controls stack">
+      <form class="card stack" id="controls" onsubmit="return false">
+        <h2>Values you can change</h2>
+        <p class="sub">Lock current is the seller's maximum. Coil inductance, reader current, Pi load and the relay board's input resistor are assumed. Measure them on the bench and put the real numbers in.</p>
+      </form>
+      <details class="card sources">
+        <summary>Where the numbers come from</summary>
+        <ul>
+          <li>3.3 V pin limit of 50 mA: the eLinux figure quoted in an <a href="https://community.element14.com/products/raspberry-pi/f/forum/19282/is-maximum-current-from-3-3v-pin-really-50ma/23642">element14 thread</a> that also questions where it comes from.</li>
+          <li>RC522 chip supply currents (6.5 mA digital and 7 mA analog, typical; antenna driver up to 100 mA): <a href="https://www.nxp.com/docs/en/data-sheet/MFRC522.pdf">NXP MFRC522 datasheet</a>, table 1.</li>
+          <li>RC522 module 13 to 26 mA: <a href="https://components101.com/wireless/rc522-rfid-module">Components101 listing</a>.</li>
+          <li>Locks, from the seller's listing: 9.6 W, 0.6 A rated, 0.8 A maximum, energised to open, power on for 15 s at most. 9.6 W ÷ 0.8 A is 12 V, so they read as 12 V locks. The listing text does not state the voltage, so confirm it on the label.</li>
+          <li>Typical values, not checked against your exact parts: relay coil 72 mA, pin drive 8 mA, 1N4007 forward drop 0.9 V and 1 A average rating, relay board input resistor 1 kΩ, LED drop 2.0 V.</li>
+        </ul>
+      </details>
+    </div>
+  </section>
+
+  <!-- ===================== INTERACTIVE RIG ===================== -->
+  <section id="view-rig" role="tabpanel" aria-labelledby="tab-rig" class="rig" hidden>
+    <div class="stack">
+      <div class="card">
+        <h2>Bench</h2>
+        <p class="sub" style="margin: 2px 0 10px">Pick a card, then tap it on a reader. The first rows in the log are an example run.</p>
+        <div class="cards" id="cards" role="group" aria-label="Card to tap"></div>
+        <div class="bench-row">
+          <button class="emg" type="button" id="emg"><i></i>Press emergency button <span class="sub">GPIO22</span></button>
+          <div class="speed" role="group" aria-label="Simulation speed">
+            <span class="sub">Speed</span>
+            <button class="btn" type="button" data-speed="1" aria-pressed="true">1×</button>
+            <button class="btn" type="button" data-speed="5" aria-pressed="false">5×</button>
+          </div>
+          <button class="btn" type="button" id="reset-rig">Reset rig</button>
+        </div>
+      </div>
+
+      <div class="doors" id="doors"></div>
+
+      <div class="card">
+        <h2>Rules the Pi applies, first match wins</h2>
+        <ol class="rules" id="rules"></ol>
+        <p class="sub" style="margin-top: 10px">Timing used here: unlock 3 s, same card on the same reader ignored for 2 s, red LED 2 s after a denial, emergency locks held for at most 15 s, the seller's limit for these locks.</p>
+      </div>
+
+      <div class="card scroll-x">
+        <h2 style="margin-bottom: 8px">GPIO pin levels</h2>
+        <table class="tbl pins" id="pins"></table>
+      </div>
+    </div>
+
+    <div class="card app" aria-label="Security desktop app">
+      <div class="titlebar"><span>Security desktop</span><span class="sub">simulated link to the Pi</span></div>
+      <div class="app-body">
+        <div class="banner" id="banner" hidden>
+          <div class="row"><span class="badge over"></span><span>Emergency active</span></div>
+          <p id="banner-text"></p>
+          <div><button class="btn primary" type="button" id="emg-reset">Reset emergency</button></div>
+        </div>
+        <div class="dtiles" id="dtiles"></div>
+        <div>
+          <h3 style="margin-bottom: 8px">Alerts</h3>
+          <ul class="alerts" id="alerts"></ul>
+        </div>
+        <div>
+          <h3 style="margin-bottom: 8px">Entry log</h3>
+          <div class="scroll-x"><table class="tbl" id="log"></table></div>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+// ==== MODEL (pure, no DOM) ====
+const V33 = 3.3, V12 = 12, DIODE_VF = 0.9, DIODE_RATING_A = 1.0, PIN_LIMIT_MA = 8, RAIL33_LIMIT_MA = 50;
+
+const ELEC_DEFAULTS = {
+  ledVf: 2.0, ledR: 220, optoVf: 1.2, optoR: 1000,
+  rc522mA: 20, piA: 1.0, camA: 0.3, fanA: 0.1, coilA: 0.072, psu5A: 3.0,
+  lockA: 0.8, adapterA: 1.5, lockL_mH: 50, diode: 'correct',
+};
+
+function grade(value, limit) {
+  const f = value / limit;
+  return f > 1 ? 'over' : f > 0.8 ? 'tight' : 'ok';
+}
+
+function electrical(p) {
+  const led_mA = (V33 - p.ledVf) / p.ledR * 1000;
+  const opto_mA = (V33 - p.optoVf) / p.optoR * 1000;
+  const v33_mA = 2 * p.rc522mA + 2 * opto_mA;
+  const v5_A = p.piA + 2 * p.camA + p.fanA + 2 * p.coilA;
+  const shorted = p.diode === 'backwards';
+  const maxEach = 0.8 * p.adapterA / 2;
+  const needA = Math.ceil(2 * p.lockA / 0.8 * 2) / 2;
+
+  const rows = [
+    { id: 'led', label: 'LED pin', value: led_mA, limit: PIN_LIMIT_MA, unit: 'mA', digits: 1,
+      note: `(3.3 V − ${p.ledVf.toFixed(1)} V) ÷ ${p.ledR} Ω, one LED`,
+      action: 'Use a larger resistor.' },
+    { id: 'opto', label: 'Relay input pin', value: opto_mA, limit: PIN_LIMIT_MA, unit: 'mA', digits: 1,
+      note: `(3.3 V − ${p.optoVf.toFixed(1)} V) ÷ ${p.optoR} Ω, per channel`,
+      action: 'Check the relay board input resistor.' },
+    { id: 'v33', label: '3.3 V pin', value: v33_mA, limit: RAIL33_LIMIT_MA, unit: 'mA', digits: 1,
+      note: `2 readers × ${p.rc522mA} mA + 2 relay inputs × ${opto_mA.toFixed(1)} mA`,
+      action: 'Measure this line with a multimeter in series (Step 3, both readers on). If it reads above 40 mA, power both readers from a 3.3 V regulator board on the 5 V pin.' },
+    { id: 'v5', label: '5 V supply', value: v5_A, limit: p.psu5A, unit: 'A', digits: 2,
+      note: `Pi ${p.piA.toFixed(2)} + 2 cameras ${(2 * p.camA).toFixed(2)} + fan ${p.fanA.toFixed(2)} + 2 relay coils ${(2 * p.coilA).toFixed(2)}`,
+      action: 'Use a supply rated well above this load, or run one camera.' },
+    { id: 'v12one', label: '12 V adapter, one lock', value: p.lockA, limit: p.adapterA, unit: 'A', digits: 2,
+      note: 'Normal unlock, one relay closed',
+      action: 'One lock already uses more than 80% of the adapter.' },
+    { id: 'v12two', label: '12 V adapter, both locks', value: 2 * p.lockA, limit: p.adapterA, unit: 'A', digits: 2,
+      note: `Emergency closes both relays. Stay under 80%: ${(0.8 * p.adapterA).toFixed(2)} A`,
+      action: `Two locks fit a ${p.adapterA} A adapter only at ${maxEach.toFixed(2)} A each or less. Measure one lock (Step 7). At ${p.lockA.toFixed(2)} A each, use a 12 V adapter of at least ${needA.toFixed(1)} A.` },
+    { id: 'diode', label: 'Flyback diode', value: p.lockA, limit: DIODE_RATING_A, unit: 'A', digits: 2,
+      note: '1N4007 average forward current rating',
+      action: 'Use a 3 A diode such as the 1N5408.' },
+  ];
+  for (const r of rows) {
+    r.status = grade(r.value, r.limit);
+    r.pct = r.value / r.limit * 100;
+    r.text = null;
+  }
+  if (shorted) {
+    for (const r of rows) {
+      if (r.id === 'v12one' || r.id === 'v12two') {
+        r.status = 'over'; r.pct = 100; r.text = 'Short circuit';
+        r.note = 'The reversed diode connects the 12 V adapter straight across itself when the relay closes';
+        r.action = 'Turn the diode around: stripe toward the + terminal of the lock.';
+      }
+    }
+  }
+  const counts = { ok: 0, tight: 0, over: 0 };
+  for (const r of rows) counts[r.status]++;
+  return { rows, counts, maxEach, needA };
+}
+
+function flyback(p) {
+  const I0 = p.lockA, R = V12 / I0, L = p.lockL_mH / 1000;
+  const base = { R, tau_ms: L / R * 1000, energy_mJ: 0.5 * L * I0 * I0 * 1000, I0 };
+  if (p.diode === 'correct') {
+    const t0 = (L / R) * Math.log(1 + I0 * R / DIODE_VF);
+    return { ...base, kind: 'correct', contactV: V12 + DIODE_VF, release_ms: t0 * 1000,
+      current: t => (t >= t0 ? 0 : (I0 + DIODE_VF / R) * Math.exp(-t * R / L) - DIODE_VF / R) };
+  }
+  return { ...base, kind: p.diode, contactV: null, release_ms: null, current: null };
+}
+
+// ---- access rules, same order as the plan: first match wins
+const RIG_CFG = { unlockS: 3, debounceS: 2, emergencyMaxS: 15, redS: 2, buttonLowS: 0.4 };
+const CARDS = [
+  { id: 'A',       name: 'Guest card 101', uid: '04 A1 3F 7C', note: 'Assigned to Door 1', rec: { role: 'guest', door: 1, revoked: false } },
+  { id: 'B',       name: 'Guest card 102', uid: '04 B2 9E 11', note: 'Assigned to Door 2', rec: { role: 'guest', door: 2, revoked: false } },
+  { id: 'ADMIN',   name: 'Admin card',     uid: '04 AD 00 01', note: 'Opens every door',   rec: { role: 'admin', door: null, revoked: false } },
+  { id: 'REVOKED', name: 'Revoked card',   uid: '04 C3 55 90', note: 'Door 1, revoked',    rec: { role: 'guest', door: 1, revoked: true } },
+  { id: 'UNKNOWN', name: 'Unknown card',   uid: '04 EE 12 34', note: 'Not in the database', rec: null },
+];
+const DB = Object.fromEntries(CARDS.filter(c => c.rec).map(c => [c.uid, c.rec]));
+
+function decide(db, uid, door, emergency) {
+  if (emergency) return { allow: true, rule: 1, reason: 'emergency', snapshot: false };
+  const c = db[uid];
+  if (!c) return { allow: false, rule: 2, reason: 'unknown_card', snapshot: true };
+  if (c.revoked) return { allow: false, rule: 3, reason: 'revoked', snapshot: false };
+  if (c.role === 'admin') return { allow: true, rule: 4, reason: 'admin', snapshot: false };
+  if (c.door === door) return { allow: true, rule: 5, reason: 'assigned', snapshot: false };
+  return { allow: false, rule: 6, reason: 'wrong_door', snapshot: true };
+}
+
+function newRig(db) {
+  return { db, t: 0, seq: 0, emergency: false, emergencyUntil: 0, emergencyReleased: false,
+    pulseUntil: [0, 0], redUntil: [0, 0], lastScan: [null, null], lastResult: [null, null],
+    lastRule: null, buttonLowUntil: 0, log: [], alerts: [] };
+}
+
+function addLog(s, row) {
+  s.log.unshift({ t: s.t, ...row });
+  if (s.log.length > 200) s.log.pop();
+  s.seq++;
+}
+
+function lockOn(s, i) {
+  return s.t < s.pulseUntil[i] || (s.emergency && s.t < s.emergencyUntil);
+}
+
+function tap(s, reader, uid) {
+  const i = reader - 1, last = s.lastScan[i];
+  if (last && last.uid === uid && s.t - last.t < RIG_CFG.debounceS) {
+    s.lastResult[i] = { kind: 'ignored', uid, t: s.t };
+    return s.lastResult[i];
+  }
+  s.lastScan[i] = { uid, t: s.t };
+  const d = decide(s.db, uid, reader, s.emergency);
+  if (d.allow) s.pulseUntil[i] = s.t + RIG_CFG.unlockS;
+  else s.redUntil[i] = s.t + RIG_CFG.redS;
+  if (d.snapshot) { s.alerts.unshift({ t: s.t, door: reader, uid, reason: d.reason, camera: reader }); s.seq++; }
+  addLog(s, { door: String(reader), uid, result: d.allow ? 'allowed' : 'denied', reason: d.reason, rule: d.rule });
+  s.lastRule = d.rule;
+  s.lastResult[i] = { kind: d.allow ? 'allowed' : 'denied', ...d, uid, t: s.t };
+  return s.lastResult[i];
+}
+
+function pressEmergency(s) {
+  s.buttonLowUntil = s.t + RIG_CFG.buttonLowS;
+  if (s.emergency) return 'already';
+  s.emergency = true;
+  s.emergencyReleased = false;
+  s.emergencyUntil = s.t + RIG_CFG.emergencyMaxS;
+  addLog(s, { door: 'ALL', uid: null, result: 'emergency', reason: 'button_pressed' });
+  return 'started';
+}
+
+function resetEmergency(s) {
+  if (!s.emergency) return;
+  s.emergency = false;
+  addLog(s, { door: 'ALL', uid: null, result: 'info', reason: 'emergency_reset' });
+}
+
+function appUnlock(s, door) {
+  s.pulseUntil[door - 1] = s.t + RIG_CFG.unlockS;
+  addLog(s, { door: String(door), uid: null, result: 'allowed', reason: 'app_unlock' });
+}
+
+function advance(s, dt) {
+  const t1 = s.t + dt;
+  if (s.emergency && !s.emergencyReleased && t1 >= s.emergencyUntil) {
+    s.emergencyReleased = true;
+    s.t = s.emergencyUntil;
+    addLog(s, { door: 'ALL', uid: null, result: 'info', reason: 'emergency_window_ended' });
+  }
+  s.t = t1;
+}
+
+function outputs(s) {
+  const lock = [lockOn(s, 0), lockOn(s, 1)];
+  const red = [0, 1].map(i => !lock[i] && s.t < s.redUntil[i]);
+  const b = x => (x ? 1 : 0);
+  return {
+    lock, relay: lock, green: lock, red,
+    gpio: { 17: b(!lock[0]), 27: b(!lock[1]), 5: b(lock[0]), 6: b(red[0]), 12: b(lock[1]), 16: b(red[1]), 22: s.t < s.buttonLowUntil ? 0 : 1 },
+  };
+}
+// ==== END MODEL ====
+
+// ==== UI ====
+const NS = 'http://www.w3.org/2000/svg';
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+function h(tag, props, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (k === 'class') n.className = v;
+    else if (k === 'text') n.textContent = v;
+    else n.setAttribute(k, v);
+  }
+  for (const c of kids.flat()) if (c != null) n.append(c);
+  return n;
+}
+function sv(tag, attrs, text) {
+  const n = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs || {})) n.setAttribute(k, v);
+  if (text != null) n.textContent = text;
+  return n;
+}
+const setText = (n, s) => { if (n.textContent !== s) n.textContent = s; };
+const ICON_PATH = { ok: 'M5 12.5l4.5 4.5L19 7.5', over: 'M7 7l10 10M17 7L7 17', tight: 'M12 6.5v7M12 17.5v.01', info: 'M12 11v6M12 7v.01' };
+function badge(kind) {
+  const b = h('span', { class: 'badge ' + kind });
+  const s = sv('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true', fill: 'none', stroke: 'currentColor', 'stroke-width': '3', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
+  s.append(sv('path', { d: ICON_PATH[kind] }));
+  b.append(s);
+  return b;
+}
+const STATUS_LABEL = { ok: 'OK', tight: 'Tight', over: 'Over' };
+const fmtNum = (v, d) => v.toFixed(d);
+
+// ---------- tabs ----------
+const VIEWS = ['electrical', 'rig'];
+function showView(name) {
+  for (const v of VIEWS) {
+    $('#view-' + v).hidden = v !== name;
+    const t = $('#tab-' + v);
+    t.setAttribute('aria-selected', String(v === name));
+    t.tabIndex = v === name ? 0 : -1;
+  }
+  if (name === 'electrical') drawFlyback();
+}
+function route() {
+  const n = location.hash.slice(1);
+  showView(VIEWS.includes(n) ? n : 'electrical');
+}
+for (const v of VIEWS) {
+  $('#tab-' + v).addEventListener('click', () => { location.hash = v; });
+  $('#tab-' + v).addEventListener('keydown', e => {
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+    const next = VIEWS[(VIEWS.indexOf(v) + (e.key === 'ArrowRight' ? 1 : VIEWS.length - 1)) % VIEWS.length];
+    location.hash = next;
+    $('#tab-' + next).focus();
+  });
+}
+window.addEventListener('hashchange', route);
+
+// ---------- electrical check ----------
+const P = { ...ELEC_DEFAULTS };
+const CONTROLS = [
+  { group: '12 V locks', items: [
+    { k: 'lockA', label: 'Current per lock', min: 0.2, max: 2, step: 0.05, unit: 'A', d: 2, hint: 'Seller listing: 0.6 A rated, 0.8 A maximum (9.6 W). The maximum is used. Confirm in Step 7.' },
+    { k: 'adapterA', label: '12 V adapter rating', min: 1, max: 5, step: 0.5, unit: 'A', d: 1, hint: 'Your cart item is 1.5 A.' },
+    { k: 'lockL_mH', label: 'Lock coil inductance', min: 10, max: 200, step: 5, unit: 'mH', d: 0, hint: 'Assumed. Changes the stored energy and release time only.' },
+  ] },
+  { group: 'Readers and Pi', items: [
+    { k: 'rc522mA', label: 'Current per RC522 reader', min: 10, max: 100, step: 1, unit: 'mA', d: 0, hint: 'Module listings say 13 to 26 mA. The chip datasheet allows far more at full antenna drive. Measure.' },
+    { k: 'piA', label: 'Raspberry Pi 4 board', min: 0.6, max: 1.6, step: 0.1, unit: 'A', d: 1, hint: 'Assumed, with the server and cameras running.' },
+    { k: 'camA', label: 'Each webcam', min: 0.1, max: 0.5, step: 0.05, unit: 'A', d: 2, hint: 'USB 2.0 allows up to 0.5 A.' },
+    { k: 'psu5A', label: '5 V supply rating', min: 2, max: 5, step: 0.5, unit: 'A', d: 1, hint: 'Official Pi 4 supply is 3 A.' },
+  ] },
+  { group: 'LEDs and relay inputs', items: [
+    { k: 'ledVf', label: 'LED forward voltage', min: 1.6, max: 3.2, step: 0.1, unit: 'V', d: 1, hint: 'Red about 2.0, green about 2.1, blue and white about 3.0.' },
+    { k: 'ledR', label: 'LED resistor', options: [150, 220, 330, 470, 1000], unit: 'Ω', hint: 'Your build uses 220 Ω.' },
+    { k: 'optoR', label: 'Relay board input resistor', options: [470, 1000, 2000, 4700], unit: 'Ω', hint: 'Not known for your board. Step 5 shows whether the relay clicks.' },
+  ] },
+];
+function buildControls() {
+  const form = $('#controls');
+  for (const g of CONTROLS) {
+    const fs = h('fieldset', null, h('legend', { text: g.group }));
+    for (const it of g.items) {
+      const id = 'c-' + it.k;
+      const wrap = h('div', { class: 'ctl' });
+      const out = h('output', { for: id, id: id + '-out' });
+      wrap.append(h('label', { for: id, text: it.label }), out);
+      let input;
+      if (it.options) {
+        input = h('select', { id });
+        for (const o of it.options) input.append(h('option', { value: String(o), text: o + ' ' + it.unit }));
+        input.value = String(P[it.k]);
+        input.addEventListener('change', () => { P[it.k] = Number(input.value); out.textContent = input.value + ' ' + it.unit; renderElectrical(); });
+        out.textContent = P[it.k] + ' ' + it.unit;
+      } else {
+        input = h('input', { type: 'range', id, min: it.min, max: it.max, step: it.step });
+        input.value = P[it.k];
+        const show = () => { out.textContent = Number(input.value).toFixed(it.d) + ' ' + it.unit; };
+        input.addEventListener('input', () => { P[it.k] = Number(input.value); show(); renderElectrical(); });
+        show();
+      }
+      wrap.append(input, h('p', { class: 'hint', text: it.hint }));
+      fs.append(wrap);
+    }
+    form.append(fs);
+  }
+  const reset = h('button', { class: 'btn', type: 'button', id: 'elec-reset', text: 'Reset to defaults' });
+  reset.addEventListener('click', () => {
+    Object.assign(P, ELEC_DEFAULTS);
+    $$('#controls fieldset').forEach(f => f.remove());
+    $('#elec-reset').remove();
+    buildControls();
+    syncDiode();
+    renderElectrical();
+  });
+  form.append(reset);
+}
+function syncDiode() {
+  $$('[data-diode]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.diode === P.diode)));
+}
+$$('[data-diode]').forEach(b => b.addEventListener('click', () => { P.diode = b.dataset.diode; syncDiode(); renderElectrical(); }));
+
+function renderElectrical() {
+  const res = electrical(P);
+  // summary
+  const bad = res.rows.filter(r => r.status === 'over').map(r => r.label);
+  const tight = res.rows.filter(r => r.status === 'tight').map(r => r.label);
+  let msg = `All ${res.rows.length} checks pass with these values.`;
+  if (bad.length || tight.length) {
+    const parts = [];
+    if (bad.length) parts.push('Over the limit: ' + bad.join(', ') + '.');
+    if (tight.length) parts.push('Tight: ' + tight.join(', ') + '.');
+    msg = parts.join(' ');
+  }
+  setText($('#sum-text'), msg);
+  const counts = $('#sum-counts');
+  counts.replaceChildren(...['ok', 'tight', 'over'].map(k => h('span', { class: 'pill' }, badge(k), `${res.counts[k]} ${STATUS_LABEL[k]}`)));
+  // meters
+  $('#meters').replaceChildren(...res.rows.map(r => {
+    const m = h('div', { class: 'meter', 'data-s': r.status });
+    m.append(h('div', { class: 'm-head' },
+      h('span', { class: 'm-label', text: r.label }),
+      h('span', { class: 'pill' }, badge(r.status), STATUS_LABEL[r.status])));
+    const bar = h('div', { class: 'bar', role: 'img', 'aria-label': `${Math.round(r.pct)} percent of the limit` });
+    bar.append(h('i', { style: `width:${Math.min(100, Math.max(1, r.pct))}%` }));
+    m.append(bar);
+    const val = r.text ? r.text : `${fmtNum(r.value, r.digits)} ${r.unit} of ${fmtNum(r.limit, r.unit === 'mA' ? 0 : r.digits)} ${r.unit}`;
+    m.append(h('div', { class: 'm-foot' },
+      h('span', null, h('span', { class: 'm-val', text: val }), r.text ? '' : `  ${Math.round(r.pct)}%`),
+      h('span', { text: r.note })));
+    if (r.status !== 'ok') m.append(h('p', { class: 'm-action', text: r.action }));
+    return m;
+  }));
+  // flyback tiles
+  const fb = flyback(P);
+  const tile = (l, v, s, txt) => h('div', { class: 'tile' }, h('span', { class: 'l', text: l }), h('span', { class: 'v' + (txt ? ' txt' : ''), text: v }), h('span', { class: 's', text: s }));
+  let tiles;
+  if (fb.kind === 'correct') {
+    tiles = [
+      tile('Energy stored in the lock', `${fmtNum(fb.energy_mJ, 1)} mJ`, `½ × ${P.lockL_mH} mH × ${P.lockA.toFixed(2)} A²`),
+      tile('Voltage across the opening contact', `${fmtNum(fb.contactV, 1)} V`, '12 V plus one diode drop'),
+      tile('Lock current reaches zero', `${fmtNum(fb.release_ms, 1)} ms`, `Lock resistance ${fmtNum(fb.R, 1)} Ω`),
+    ];
+  } else if (fb.kind === 'none') {
+    tiles = [
+      tile('Energy stored in the lock', `${fmtNum(fb.energy_mJ, 1)} mJ`, 'Nowhere to go but the relay contact'),
+      tile('Voltage across the opening contact', 'Arcs over', 'No fixed limit. Air starts to break down near 300 V.', true),
+      tile('Lock current reaches zero', 'Almost at once', 'Microseconds, ending in an arc', true),
+    ];
+  } else {
+    tiles = [
+      tile('Energy stored in the lock', `${fmtNum(fb.energy_mJ, 1)} mJ`, 'Not reached: the supply is shorted first'),
+      tile('Voltage across the opening contact', 'Short circuit', 'The diode conducts as soon as the relay closes', true),
+      tile('Lock current reaches zero', 'Never starts', 'The lock does not get its 12 V', true),
+    ];
+  }
+  $('#fb-tiles').replaceChildren(...tiles);
+  drawFlyback();
+}
+
+// ---------- flyback chart ----------
+let chartState = null;
+function niceStep(range, maxTicks, steps) {
+  return steps.find(s => range / s <= maxTicks) || steps[steps.length - 1];
+}
+function drawFlyback() {
+  const box = $('#chart'), msg = $('#chart-msg');
+  const fb = flyback(P);
+  box.hidden = fb.kind !== 'correct';
+  msg.hidden = fb.kind === 'correct';
+  $('#tbl-toggle').hidden = fb.kind !== 'correct';
+  $('#tbl').hidden = fb.kind !== 'correct' || $('#tbl-toggle').getAttribute('aria-expanded') !== 'true';
+  if (fb.kind === 'none') {
+    msg.textContent = 'With no diode the lock current stops almost at once and the stored energy has to go somewhere. It arcs across the relay contact, which pits the contact and can put noise into the Pi wiring.';
+    return;
+  }
+  if (fb.kind === 'backwards') {
+    msg.textContent = 'Reversed, the diode is a short across the 12 V adapter the moment the relay closes. The adapter trips or the diode burns out. Turn it around: stripe toward the + terminal of the lock.';
+    return;
+  }
+  const w = Math.max(280, box.clientWidth || 560), H = 230;
+  const m = { l: 44, r: 16, t: 26, b: 38 };
+  const pw = w - m.l - m.r, ph = H - m.t - m.b;
+  const t0 = fb.release_ms;
+  const xs = niceStep(t0 * 1.25, 6, [0.5, 1, 2, 5, 10, 20, 50]);
+  const xMax = Math.ceil(t0 * 1.25 / xs) * xs;
+  const ys = niceStep(fb.I0 * 1.05, 5, [0.1, 0.2, 0.25, 0.5, 1, 2]);
+  const yMax = Math.ceil(fb.I0 * 1.05 / ys) * ys;
+  const X = t => m.l + t / xMax * pw, Y = i => m.t + ph - i / yMax * ph;
+  const N = 61;
+  const pts = Array.from({ length: N }, (_, k) => { const t = xMax * k / (N - 1); return { t, i: fb.current(t / 1000) }; });
+
+  const svg = sv('svg', { viewBox: `0 0 ${w} ${H}`, width: w, height: H, 'aria-hidden': 'true' });
+  for (let v = 0; v <= yMax + 1e-9; v += ys) {
+    svg.append(sv('line', { class: v === 0 ? 'c-axis' : 'c-grid', x1: m.l, x2: m.l + pw, y1: Y(v), y2: Y(v) }));
+    svg.append(sv('text', { class: 'c-tick', x: m.l - 8, y: Y(v) + 4, 'text-anchor': 'end' }, v.toFixed(ys < 0.2 ? 2 : 1)));
+  }
+  for (let v = 0; v <= xMax + 1e-9; v += xs) {
+    svg.append(sv('text', { class: 'c-tick', x: X(v), y: m.t + ph + 16, 'text-anchor': 'middle' }, String(+v.toFixed(1))));
+  }
+  svg.append(sv('text', { class: 'c-label', x: m.l, y: 12 }, 'Current through the lock, amps'));
+  svg.append(sv('text', { class: 'c-label', x: m.l + pw / 2, y: H - 6, 'text-anchor': 'middle' }, 'Milliseconds after the relay opens'));
+  const d = pts.map((p, k) => (k ? 'L' : 'M') + X(p.t).toFixed(1) + ',' + Y(p.i).toFixed(1)).join('');
+  svg.append(sv('path', { class: 'c-area', d: d + `L${X(xMax)},${Y(0)}L${X(0)},${Y(0)}Z` }));
+  svg.append(sv('path', { class: 'c-line', d }));
+  svg.append(sv('circle', { class: 'c-dot', cx: X(t0), cy: Y(0), r: 4 }));
+  svg.append(sv('text', { class: 'c-label', x: X(t0) + 8, y: Y(0) - 10 }, `0 A at ${t0.toFixed(1)} ms`));
+  const cross = sv('line', { class: 'c-cross', y1: m.t, y2: m.t + ph, visibility: 'hidden' });
+  const dot = sv('circle', { class: 'c-dot', r: 4, visibility: 'hidden' });
+  const hit = sv('rect', { x: m.l, y: m.t, width: pw, height: ph, fill: 'transparent' });
+  svg.append(cross, dot, hit);
+  const tt = h('div', { class: 'tt', hidden: '' });
+  box.replaceChildren(svg, tt);
+
+  function show(k) {
+    const p = pts[k];
+    const x = X(p.t);
+    cross.setAttribute('x1', x); cross.setAttribute('x2', x); cross.setAttribute('visibility', 'visible');
+    dot.setAttribute('cx', x); dot.setAttribute('cy', Y(p.i)); dot.setAttribute('visibility', 'visible');
+    tt.replaceChildren(h('div', { class: 'tt-t', text: `${p.t.toFixed(1)} ms after the relay opens` }),
+      h('div', { class: 'tv' }, h('span', { class: 'key' }), `${p.i.toFixed(3)} A`));
+    tt.hidden = false;
+    tt.style.left = Math.max(0, Math.min(w - 190, x + 12)) + 'px';
+    chartState.k = k;
+  }
+  function hide() { cross.setAttribute('visibility', 'hidden'); dot.setAttribute('visibility', 'hidden'); tt.hidden = true; }
+  chartState = { k: 0, show, hide };
+  hit.addEventListener('pointermove', e => {
+    const r = hit.getBoundingClientRect();
+    show(Math.max(0, Math.min(N - 1, Math.round((e.clientX - r.left) / r.width * (N - 1)))));
+  });
+  hit.addEventListener('pointerleave', hide);
+  box.setAttribute('aria-label', `Lock current falls from ${fb.I0.toFixed(2)} A to zero in ${t0.toFixed(1)} ms after the relay opens with the diode fitted`);
+
+  // table twin
+  const rows = pts.filter((_, k) => k % 6 === 0 || k === N - 1);
+  const tbl = h('table', { class: 'tbl' }, h('thead', null, h('tr', null, h('th', { text: 'Milliseconds after the relay opens' }), h('th', { text: 'Amps' }))),
+    h('tbody', null, rows.map(p => h('tr', null, h('td', { class: 'n', text: p.t.toFixed(1) }), h('td', { class: 'n', text: p.i.toFixed(3) })))));
+  $('#tbl').replaceChildren(tbl);
+}
+$('#chart').addEventListener('keydown', e => {
+  if (!chartState || (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft')) return;
+  e.preventDefault();
+  chartState.show(Math.max(0, Math.min(60, chartState.k + (e.key === 'ArrowRight' ? 1 : -1))));
+});
+$('#chart').addEventListener('blur', () => chartState && chartState.hide());
+$('#tbl-toggle').addEventListener('click', e => {
+  const open = e.currentTarget.getAttribute('aria-expanded') !== 'true';
+  e.currentTarget.setAttribute('aria-expanded', String(open));
+  $('#tbl').hidden = !open;
+});
+new ResizeObserver(() => { if (!$('#view-electrical').hidden) drawFlyback(); }).observe($('#chart-wrap'));
+
+// ---------- interactive rig ----------
+const ROOMS = { 1: 'Room 101', 2: 'Room 102' };
+const RELAY_PIN = { 1: 17, 2: 27 };
+const REASON = {
+  emergency: 'Emergency mode is active', unknown_card: 'Card is not in the database', revoked: 'Card was revoked',
+  admin: 'Admin card opens every door', assigned: 'Card is assigned to this door', wrong_door: 'Card belongs to another door',
+  button_pressed: 'Emergency button pressed', emergency_reset: 'Reset in the app',
+  emergency_window_ended: 'Locks released after the 15 s limit', app_unlock: 'Unlocked from the app',
+};
+const RULES = [
+  'Emergency is active: unlock',
+  'Card not in the database: deny and take a snapshot',
+  'Card revoked: deny',
+  'Admin card: unlock any door',
+  'Card assigned to this door: unlock',
+  'Any other card: deny as wrong door and take a snapshot',
+];
+const RESULT = { allowed: ['ok', 'Opened'], denied: ['over', 'Denied'], emergency: ['tight', 'Emergency'], info: ['info', 'Info'] };
+
+let rig, clockBase, speed = 1, selected = CARDS[0], shown = { seq: -1 };
+const doorEls = {};
+
+function seedRig() {
+  rig = newRig(DB);
+  tap(rig, 1, CARDS[0].uid); advance(rig, 8);
+  tap(rig, 2, CARDS[2].uid); advance(rig, 12);
+  tap(rig, 1, CARDS[4].uid); advance(rig, 15);
+  clockBase = Date.now() - rig.t * 1000;
+  shown = { seq: -1 };
+}
+const stampOf = t => new Date(clockBase + t * 1000);
+const two = n => String(n).padStart(2, '0');
+const dateStr = d => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+const timeStr = d => `${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`;
+
+function lockSvg() {
+  const s = sv('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' });
+  s.append(sv('rect', { x: 5, y: 11, width: 14, height: 10, rx: 2, fill: 'currentColor' }));
+  s.append(sv('path', { class: 'shut', d: 'M8 11V8a4 4 0 0 1 8 0v3', fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round' }));
+  s.append(sv('path', { class: 'open', d: 'M8 11V8a4 4 0 0 1 7.6-1.7', fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round', visibility: 'hidden' }));
+  return s;
+}
+function setLockSvg(svg, on) {
+  svg.querySelector('.shut').setAttribute('visibility', on ? 'hidden' : 'visible');
+  svg.querySelector('.open').setAttribute('visibility', on ? 'visible' : 'hidden');
+}
+
+function buildRig() {
+  // cards
+  const cardsEl = $('#cards');
+  for (const c of CARDS) {
+    const b = h('button', { class: 'chip', type: 'button', 'aria-pressed': String(c === selected) },
+      h('strong', { text: c.name }), h('span', { class: 'mono', text: c.uid }), h('span', { class: 'sub', text: c.note }));
+    b.addEventListener('click', () => { selected = c; $$('.chip').forEach(x => x.setAttribute('aria-pressed', String(x === b))); updateTapLabels(); });
+    cardsEl.append(b);
+  }
+  // doors
+  for (const d of [1, 2]) {
+    const e = {};
+    const art = h('article', { class: 'card door', 'aria-labelledby': `door${d}-h` });
+    e.tap = h('button', { class: 'btn primary', type: 'button' });
+    e.tap.addEventListener('click', () => tap(rig, d, selected.uid));
+    art.append(h('div', { class: 'door-head' },
+      h('div', null, h('h3', { id: `door${d}-h`, text: `Door ${d}` }), h('span', { class: 'sub', text: `${ROOMS[d]} · reader ${d} · relay K${d}` })),
+      e.tap));
+    e.reader = h('dd'); e.decision = h('dd'); e.relay = h('dd');
+    e.lockSvg = lockSvg(); e.lockText = h('span'); e.timerBar = h('i'); e.timerLeft = h('span', { class: 'sub' });
+    e.lock = h('dd', null, h('div', { class: 'lockrow' }, e.lockSvg, e.lockText, e.timerLeft), h('div', { class: 'timer' }, e.timerBar));
+    e.green = h('span', { class: 'led g' }, h('i'), h('span', { text: 'Green' }));
+    e.red = h('span', { class: 'led r' }, h('i'), h('span', { text: 'Red' }));
+    e.leds = h('dd', null, h('div', { class: 'leds' }, e.green, e.red));
+    art.append(h('dl', null,
+      h('dt', { text: `Reader ${d}` }), e.reader, h('dt', { text: 'Pi decision' }), e.decision,
+      h('dt', { text: `Relay K${d}` }), e.relay, h('dt', { text: 'Lock' }), e.lock, h('dt', { text: 'LEDs' }), e.leds));
+    $('#doors').append(art);
+    doorEls[d] = e;
+  }
+  // rules
+  $('#rules').replaceChildren(...RULES.map((t, k) => h('li', { 'data-rule': k + 1 }, h('span', { text: String(k + 1) }), h('span', { text: t }))));
+  // pins
+  const PINS = [
+    [17, 11, 'Relay K1 input (active low)'], [27, 13, 'Relay K2 input (active low)'],
+    [5, 29, 'Door 1 green LED'], [6, 31, 'Door 1 red LED'], [12, 32, 'Door 2 green LED'], [16, 36, 'Door 2 red LED'],
+    [22, 15, 'Emergency button (pull-up, low when pressed)'],
+  ];
+  const pinsEl = $('#pins');
+  pinsEl.append(h('thead', null, h('tr', null, ['GPIO', 'Header pin', 'Level', 'Connected to'].map(t => h('th', { text: t })))));
+  const body = h('tbody');
+  for (const [g, pin, what] of PINS) {
+    const lv = h('td', { class: 'lv' });
+    body.append(h('tr', null, h('td', { class: 'mono', text: String(g) }), h('td', { class: 'n', text: String(pin) }), lv, h('td', { text: what })));
+    doorEls['pin' + g] = lv;
+  }
+  pinsEl.append(body);
+  updateTapLabels();
+}
+function updateTapLabels() {
+  for (const d of [1, 2]) setText(doorEls[d].tap, `Tap ${selected.name} on reader ${d}`);
+}
+
+function decisionText(r) {
+  if (!r) return 'No card yet';
+  if (r.kind === 'ignored') return 'Ignored: same card on this reader within 2 s';
+  return `${r.allow ? 'Unlock' : 'Deny'}, rule ${r.rule}: ${REASON[r.reason]}`;
+}
+
+function renderRig() {
+  const s = rig, o = outputs(s);
+  const emgLeft = s.emergency && s.t < s.emergencyUntil ? s.emergencyUntil - s.t : 0;
+  for (const d of [1, 2]) {
+    const i = d - 1, e = doorEls[d];
+    const seen = s.lastScan[i] && s.t - s.lastScan[i].t < 1.5;
+    setText(e.reader, seen ? `Read ${s.lastScan[i].uid}` : 'Waiting for a card');
+    setText(e.decision, decisionText(s.lastResult[i]));
+    setText(e.relay, o.relay[i] ? `Closed. GPIO${RELAY_PIN[d]} is low` : `Open. GPIO${RELAY_PIN[d]} is high`);
+    const pulseLeft = Math.max(0, s.pulseUntil[i] - s.t);
+    const left = Math.max(pulseLeft, emgLeft), total = emgLeft > pulseLeft ? RIG_CFG.emergencyMaxS : RIG_CFG.unlockS;
+    setLockSvg(e.lockSvg, o.lock[i]);
+    setText(e.lockText, o.lock[i] ? 'Unlocked' : 'Locked');
+    setText(e.timerLeft, o.lock[i] ? `${left.toFixed(1)} s left` : '');
+    e.timerBar.style.width = o.lock[i] ? (left / total * 100).toFixed(1) + '%' : '0';
+    e.green.classList.toggle('on', o.green[i]);
+    e.red.classList.toggle('on', o.red[i]);
+  }
+  for (const g of [17, 27, 5, 6, 12, 16, 22]) {
+    const lv = doorEls['pin' + g], low = o.gpio[g] === 0;
+    setText(lv, low ? 'LOW' : 'HIGH');
+    lv.classList.toggle('low', low);
+  }
+  $$('#rules li').forEach(li => li.classList.toggle('hit', Number(li.dataset.rule) === s.lastRule));
+
+  // desktop app
+  $('#banner').hidden = !s.emergency;
+  if (s.emergency) {
+    setText($('#banner-text'), emgLeft > 0
+      ? `Both locks are held open for ${emgLeft.toFixed(0)} more seconds. Any card opens any door.`
+      : 'The locks were held open for 15 s and are closed again. Any card opens any door until you reset.');
+  }
+  for (const d of [1, 2]) {
+    const t = doorEls['tile' + d];
+    setLockSvg(t.svg, o.lock[d - 1]);
+    setText(t.text, `Door ${d} · ${o.lock[d - 1] ? 'Unlocked' : 'Locked'}`);
+  }
+  if (shown.seq !== s.seq) {
+    shown.seq = s.seq;
+    // alerts
+    const al = $('#alerts');
+    if (!s.alerts.length) al.replaceChildren(h('li', { class: 'empty', text: 'No wrong-card attempts yet.' }));
+    else al.replaceChildren(...s.alerts.slice(0, 3).map(a => {
+      const snap = sv('svg', { viewBox: '0 0 80 60', role: 'img', 'aria-label': 'Simulated camera snapshot' });
+      snap.append(sv('rect', { width: 80, height: 60, fill: 'var(--snap-bg)' }), sv('circle', { cx: 40, cy: 24, r: 9, fill: 'var(--snap-fg)' }),
+        sv('path', { d: 'M20 60c0-14 9-22 20-22s20 8 20 22z', fill: 'var(--snap-fg)' }));
+      const dt = stampOf(a.t);
+      return h('li', { class: 'alert' }, snap, h('div', null,
+        h('p', { text: `Door ${a.door}: ${a.reason === 'unknown_card' ? 'unknown card' : 'wrong card'} ${a.uid}` }),
+        h('p', { text: `Corridor camera ${a.camera} · ${dateStr(dt)} ${timeStr(dt)} · simulated snapshot` })));
+    }));
+    // log
+    const log = $('#log');
+    const head = h('thead', null, h('tr', null, ['Time', 'Door', 'Card', 'Result', 'Why'].map(t => h('th', { text: t }))));
+    const body = h('tbody', null, s.log.slice(0, 12).map(r => {
+      const dt = stampOf(r.t), [kind, label] = RESULT[r.result];
+      return h('tr', null, h('td', { class: 'n' }, h('div', { text: timeStr(dt) }), h('div', { class: 'sub', text: dateStr(dt) })),
+        h('td', { text: r.door === 'ALL' ? 'All' : r.door }), h('td', { class: 'mono', text: r.uid || '-' }),
+        h('td', null, h('span', { class: 'pill' }, badge(kind), label)), h('td', { class: 'wrap', text: REASON[r.reason] }));
+    }));
+    log.replaceChildren(head, body);
+  }
+}
+
+function buildApp() {
+  for (const d of [1, 2]) {
+    const t = { svg: lockSvg(), text: h('span') };
+    const btn = h('button', { class: 'btn', type: 'button', text: 'Unlock for 3 s' });
+    btn.addEventListener('click', () => appUnlock(rig, d));
+    $('#dtiles').append(h('div', { class: 'dtile' }, h('div', { class: 'lockrow' }, t.svg, t.text), h('span', { class: 'sub', text: ROOMS[d] }), btn));
+    doorEls['tile' + d] = t;
+  }
+  $('#banner .badge').replaceWith(badge('over'));
+}
+
+$('#emg').addEventListener('click', () => pressEmergency(rig));
+$('#emg-reset').addEventListener('click', () => resetEmergency(rig));
+$('#reset-rig').addEventListener('click', () => { rig = newRig(DB); clockBase = Date.now(); shown = { seq: -1 }; });
+$$('[data-speed]').forEach(b => b.addEventListener('click', () => {
+  speed = Number(b.dataset.speed);
+  $$('[data-speed]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+}));
+
+// ---------- start ----------
+buildControls();
+renderElectrical();
+buildRig();
+buildApp();
+seedRig();
+renderRig();
+route();
+let lastFrame = performance.now();
+function frame(now) {
+  const dt = Math.min(0.25, (now - lastFrame) / 1000);
+  lastFrame = now;
+  advance(rig, dt * speed);
+  renderRig();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

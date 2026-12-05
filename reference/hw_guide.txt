@@ -1,0 +1,572 @@
+{"verdict":"allow","rev":14,"data":{"rev":14,"xml":"Hardware build guide: connecting the key card system
+ · 
+Read this first
+Follow the steps in order, power everything off before each wiring change, and run the test after each step; most mistakes show up in the test that follows them.
+Six rules
+Power off before touching wires. Unplug the Pi's USB-C cable and the 12V adapter before you add, move or remove any wire.
+
+3.3 V and 5 V are different pins. The card readers and every signal wire use 3.3 V. Connecting 5 V to a reader or a signal pin can destroy it.
+
+Bare metal ends must never touch each other. Cover joins with tape or heat shrink, and keep the 12V wires away from the Pi's pins.
+
+Wire the 12V side last, and only after every Pi-side test has passed.
+
+If anything smells, smokes or is too hot to touch, unplug it first and ask questions afterwards.
+
+Two people check every wire before the first power-on: the builder and someone who did not build it.
+
+Have on the table
+Multimeter
+
+Wire stripper and a small flat screwdriver
+
+Soldering iron, solder and a damp sponge, for the reader pin headers
+
+Masking tape and a pen to label wire ends, plus electrical tape or heat shrink
+
+Breadboard and jumper wires: female-to-female, male-to-female, male-to-male
+
+Four LEDs, 220 Ω resistors, two 1N4007 diodes
+
+Thick red and black hookup wire, and the female DC jack with screw terminals
+
+The Pi in its case with the official USB-C supply, the 12V adapter, the relay board, two locks, two readers, the button, the fan and two webcams
+
+Words used in this guide
+Word
+ | Plain meaning
+ | 
+Voltage (V)
+ | The push behind the electricity. Pi pins push 3.3 V, the relay board runs on 5 V, the locks on 12 V.
+ | 
+Current (A, mA)
+ | How much electricity flows. 1 A is 1000 mA. A part only takes what it needs, as long as the supply can give it.
+ | 
+Ground (GND)
+ | The shared return path. Every circuit needs a way back to its supply, and all GND points on the Pi are the same point.
+ | 
+Short circuit
+ | A wire joining + straight to GND with nothing in between. It makes huge current, heat and damage.
+ | 
+GPIO pin
+ | A Pi pin the program can switch to 3.3 V or 0 V, or read.
+ | 
+Resistor
+ | A part that limits current. It has no direction.
+ | 
+LED
+ | A light that works one way only: the long leg goes toward +, the short leg toward GND.
+ | 
+Diode
+ | A one-way valve for current. The stripe marks the end that connects toward +.
+ | 
+Relay
+ | A switch moved by electricity. The Pi controls its coil side, and the 12V current flows through its contact side.
+ | 
+COM, NO, NC
+ | The relay's contact terminals: common, normally open (open while the relay is off), normally closed. We use COM and NO.
+ | 
+Breadboard
+ | A board whose holes are joined in strips, so parts connect without soldering. The long outer strips are the rails, used for + and GND.
+ | 
+Polarity
+ | Which wire is + and which is −. It matters for LEDs, diodes and the adapter, not for the lock coil or the button.
+ | 
+Multimeter
+ | A tester for voltage, continuity (a beep when two points are joined) and current.
+ | 
+Wire colors and reading the drawings
+Use one color for one job on every wire, so anyone on the team can check a wire at a glance.
+Wire
+ | Job
+ | 
+Red jumper
+ | 5 V
+ | 
+Orange jumper
+ | 3.3 V
+ | 
+Black jumper
+ | GND
+ | 
+Any other color jumper
+ | A signal: SCK, MOSI, MISO, select, reset, IN1, IN2, LEDs, button. Put masking tape on both ends and write what it is.
+ | 
+Thick red wire
+ | +12 V, on the 12V side only
+ | 
+Thick black wire
+ | 12V return, on the 12V side only
+ | 
+Which jumper wire to use
+Connection
+ | Wire type
+ | 
+Reader or relay pin to a Pi pin
+ | Female-to-female
+ | 
+Reader or relay pin to the breadboard
+ | Female-to-male
+ | 
+Breadboard to a Pi pin
+ | Male-to-female
+ | 
+Inside the breadboard
+ | Male-to-male
+ | 
+Finding pin numbers on the Pi
+Hold the Pi with the 40-pin header along the top edge and the USB and Ethernet ports on the right. Pin 1 is the left-most pin of the lower row, and pin 2 sits directly above it.
+
+Odd numbers run along the lower row (1, 3, 5 and so on), even numbers along the upper row (2, 4, 6 and so on). Pin 6, a ground pin, is the third pin along the upper row.
+
+Place wires by the pin numbers in this guide. GPIO numbers appear only inside the test scripts.
+
+Before the first wire, check your counting against an official pinout chart such as pinout.xyz.
+
+Reading the drawings
+A line is a wire. A dot where lines meet means they are connected. Lines that cross without a dot are not connected.
+
+The complete header drawing is in the master plan. This guide gives every connection as a table, one step at a time. That drawing shows separate ground pins (9, 14 and 25) for the relay, button and LEDs; this guide takes those grounds from the GND rail instead. Every GND point on the Pi is the same point, so both are correct.
+
+Step 0: prepare the Pi
+Before any wiring, the Pi must boot, answer over SSH and have SPI switched on.
+On a laptop, install Raspberry Pi Imager and write Raspberry Pi OS Lite (64-bit) to the microSD card. In the customisation screen set a hostname (for example keycard), a username and password and your Wi-Fi, and turn on SSH. Use an Ethernet cable if Wi-Fi is awkward.
+
+Put the card in the Pi, fit the Pi into its case with the lid off, plug in the official USB-C supply and wait one minute.
+
+From the laptop on the same network, log in: ssh yourusername@keycard.local.
+
+Update the Pi and install the tools:
+
+
+Turn on SPI: run sudo raspi-config, choose Interface Options, then SPI, then Yes, then Finish. Run sudo reboot and log in again.
+
+Check two things:
+
+
+Pass: SSH works, the first command lists /dev/spidev0.0 and /dev/spidev0.1, and the second prints throttled=0x0 (no power warning).
+Do not run pip install RPi.GPIO or sudo apt install python3-rpi.gpio. Current Pi OS already provides that library, and the original package replaces it with one that breaks other parts of the system.
+Step 1: power rails and shared lines on the breadboard
+Both readers need the same 3.3 V, ground and three data lines, but the Pi has only one pin for each, so each line goes to a breadboard strip and splits into two wires.
+Each bar is a breadboard strip. Every hole in a strip is joined inside the board, so a wire in any hole of that strip is connected to all the others.
+Steps
+Power off. Put the breadboard beside the Pi.
+
+Use the two long edge strips as rails: one is the 3.3 V rail and the other is the GND rail. Mark them with tape. If your rails are split in the middle, bridge the gap with a short wire.
+
+Run an orange male-to-female wire from Pi pin 1 to the 3.3 V rail and a black one from Pi pin 6 to the GND rail.
+
+Pick three separate short strips in the middle of the board for SCK, MOSI and MISO, and mark them with tape. Run one wire from each Pi pin to its own strip: pin 23 to the SCK strip, pin 19 to the MOSI strip, pin 21 to the MISO strip.
+
+Connect nothing else yet.
+
+Check
+With the Pi unplugged and the meter on continuity (the sound symbol), there is no beep between the 3.3 V rail and the GND rail, and none between any two strips. A beep means two lines are joined: find the touching wire and fix it.
+
+Plug the Pi in again: it boots as before.
+
+Step 2: card reader 1
+Reader 1 connects to the shared lines from Step 1 plus two wires of its own, and a short script proves the wiring before any card software exists.
+Solder the pins
+Skip this if your reader came with the pins already fitted.
+Push the 8-pin header through the holes and hold it steady with tape or the breadboard.
+
+Touch the iron to a pin and its copper pad together for 2–3 seconds, feed a little solder into the joint, then take away the solder and then the iron.
+
+A good joint is shiny and cone-shaped. A dull blob or a ball of solder sitting on top is a bad joint: reheat it.
+
+Look at every pair of neighbouring pins. No solder may join them. Confirm with the multimeter's beep test between neighbours: no beep.
+
+The iron is about 350 °C. Use the stand, never touch the tip, and work with a window open.
+
+Wires
+Read the labels printed on the board: SDA, SCK, MOSI, MISO, IRQ, GND, RST, 3.3V. The pin order can differ between makers, so go by the labels, not by position.
+Reader 1 pin
+ | Goes to
+ | Wire
+ | 
+3.3V
+ | The 3.3 V rail
+ | Orange
+ | 
+GND
+ | The GND rail
+ | Black
+ | 
+SCK
+ | The SCK strip
+ | Tape label SCK
+ | 
+MOSI
+ | The MOSI strip
+ | Tape label MOSI
+ | 
+MISO
+ | The MISO strip
+ | Tape label MISO
+ | 
+SDA
+ | Pi pin 24
+ | Tape label SDA1
+ | 
+RST
+ | Pi pin 22
+ | Tape label RST1
+ | 
+IRQ
+ | Nothing
+ |  | 
+Before you power on, a second person traces each wire from the reader pin to its destination in this table. The orange wire must end on the 3.3 V rail, never on a 5 V pin.
+Test: ask the chip for its version
+On the Pi, create the file with nano rc522_check.py, paste the script, save with Ctrl+O, Enter, Ctrl+X, then run python3 rc522_check.py.
+
+Pass: the reader 1 line shows 0x91 or 0x92. Ignore the reader 2 line until Step 3; it will show 0x0 or 0xff. Some clone chips report another number, which still proves the wiring. 0x0 or 0xff for reader 1 means the chip is not answering: see the troubleshooting table.
+If Python says permission denied, run sudo usermod -aG spi,gpio $USER, log out and back in, and try again.
+Step 3: card reader 2
+Reader 2 shares the same five lines as reader 1 and has its own select and reset wires.
+Solder the pins and read the labels exactly as in Step 2.
+Reader 2 pin
+ | Goes to
+ | Wire
+ | 
+3.3V
+ | The 3.3 V rail
+ | Orange
+ | 
+GND
+ | The GND rail
+ | Black
+ | 
+SCK
+ | The SCK strip, the same one reader 1 uses
+ | Tape label SCK
+ | 
+MOSI
+ | The MOSI strip
+ | Tape label MOSI
+ | 
+MISO
+ | The MISO strip
+ | Tape label MISO
+ | 
+SDA
+ | Pi pin 26
+ | Tape label SDA2
+ | 
+RST
+ | Pi pin 18
+ | Tape label RST2
+ | 
+IRQ
+ | Nothing
+ |  | 
+After this step each of the SCK, MOSI and MISO strips holds three wires: one to the Pi and one to each reader. The two readers must not share SDA or RST: reader 1 uses pins 24 and 22, reader 2 uses pins 26 and 18.
+Test
+Run the same script again: python3 rc522_check.py.
+Pass: both lines show 0x91 or 0x92 (or the same non-zero number if your chips are clones). If only one reader answers, the fault is in that reader's own SDA, RST or soldering, or in its connection to the shared strips.
+Reading card UIDs is part of the software work in the week-2 spike, so this version check is the wiring test for now.
+Step 4: LEDs and the emergency button
+The LEDs show door status and the button triggers emergency mode; each is a small circuit you can test on its own.
+Current flows from the Pi pin, through the resistor and the LED, to ground. The resistor protects the LED and the pin. Without it the LED burns out and can damage the Pi.
+LEDs
+For each LED use three breadboard strips, A, B and C, so the current runs A, resistor, B, LED, C, ground:
+Strip A holds a wire to the Pi pin and one leg of the resistor.
+
+Strip B holds the resistor's other leg and the LED's long leg.
+
+Strip C holds the LED's short leg and a black wire to the GND rail.
+
+LED
+ | Strip A wire goes to
+ | 
+Door 1 green
+ | Pi pin 29
+ | 
+Door 1 red
+ | Pi pin 31
+ | 
+Door 2 green
+ | Pi pin 32
+ | 
+Door 2 red
+ | Pi pin 36
+ | 
+The LED's long leg is +. The short leg is −, and the flat edge on the LED's rim is on the short-leg side. A resistor has no direction. The 1% resistors in the order read red, red, black, black, brown on their bands; check each with the meter on ohms, where it should show about 220.
+Button
+Wire terminal A to Pi pin 15 and terminal B to the GND rail. Either way round works.
+Test
+Save this as led_button_test.py and run it with python3 led_button_test.py.
+
+Pass: the LEDs light one at a time for a second each, in the order door 1 green, door 1 red, door 2 green, door 2 red, and the button prints Pressed!. If an LED stays dark, swap its two legs first.
+Step 5: relay board with no lock attached
+The relay board is the Pi's switch for the 12V side; wire its control side now and prove it clicks before any 12V wire exists.
+How the board works
+It holds two relays. Each relay is a switch with three screw terminals: NC, COM and NO.
+
+The control side has a 4-pin header (GND, IN1, IN2, VCC) and a 3-pin header (JD-VCC, VCC, GND) with a small plastic jumper cap on it.
+
+The inputs are active-low: a relay switches on when its IN pin goes to 0 V and off at 3.3 V. The software handles this.
+
+With the cap on, the board's input side runs on 5 V, while a Pi pin only reaches 3.3 V, and some boards then never switch fully off. Published guides for this type of board say 3.3 V control works more reliably with the cap removed, the relay coils fed 5 V through JD-VCC, and the input side fed 3.3 V through VCC. We follow that. The seller's page does not state it, so the test below confirms it.
+
+Wires
+Power off. Pull the jumper cap off the 3-pin header and keep it in a bag.
+
+Make these connections, then have a second person check them:
+
+Relay pin
+ | Goes to
+ | Wire
+ | 
+JD-VCC (3-pin header)
+ | Pi pin 2 (5 V)
+ | Red
+ | 
+VCC (4-pin header, next to IN1 and IN2)
+ | The 3.3 V rail
+ | Orange
+ | 
+GND (both GND pins, if the board has two)
+ | The GND rail
+ | Black
+ | 
+IN1
+ | Pi pin 11
+ | Tape label IN1
+ | 
+IN2
+ | Pi pin 13
+ | Tape label IN2
+ | 
+Leave the screw terminals empty for now.
+Test
+Create relay_test.py the same way as before and run python3 relay_test.py.
+
+Pass: relay 1 clicks and its small LED lights for one second, then relay 2 does the same. Nothing clicks at any other time.
+Optional beep test: put the multimeter on continuity (the sound symbol) with a probe on one relay's COM terminal and the other on its NO terminal. It beeps only while that relay is on.
+
+Boot check: unplug the Pi's power, then plug it in again with no lock connected. Listen during start-up and shutdown. If a relay clicks, write down which one and when, and tell the team; the master plan has a fix to try.
+
+If both relays are on at the start and off while the script says on, the board is active-high. Tell the team before changing anything.
+
+Step 6: the 12V side with one lock
+Wire the 12V side with one lock first: check the adapter's polarity before it touches anything, and plug it in only after the Pi side has passed Steps 0 to 5.
+The Pi only moves the relay's switch. The 12V current flows from the adapter's +, through the relay's COM and NO terminals, through the lock, and back to the adapter's −. The diode across the lock protects the relay contacts when the lock switches off.
+1. Check the adapter, with nothing connected
+Read the adapter's label: the output must be 12 V DC. A small symbol shows which part of the plug is +, usually the centre pin.
+
+Plug the adapter into the wall. Set the meter to DC volts (V with a straight line), 20 V range. Put the red probe on the centre pin inside the plug and the black probe on the outer barrel. Keep the probes apart.
+
+Pass: about +12 V (11 to 13). A reading of −12 V means the polarity is reversed: stop and ask.
+
+Unplug the adapter from the wall.
+
+2. Wire it, adapter unplugged
+From
+ | To
+ | Wire
+ | 
+DC jack + terminal
+ | Relay 1 COM
+ | Thick red
+ | 
+Relay 1 NO
+ | Lock 1, first wire
+ | Thick red, or the lock's own wire
+ | 
+Lock 1, second wire
+ | DC jack − terminal
+ | Thick black
+ | 
+Diode 1N4007
+ | Across the same two points as the lock: one leg beside the lock's wire on relay 1 NO, the other beside the lock's wire on the jack − terminal
+ | Stripe on the NO side
+ | 
+In each screw terminal strip 6 mm of insulation, twist the strands, push the wire fully in, tighten the screw and give the wire a gentle tug. Two wires may share a terminal if both are gripped firmly. Plug the adapter's barrel plug into the DC jack.
+3. Check before power
+Meter on continuity: no beep between the jack's + and − terminals.
+
+The diode's stripe is on the NO side.
+
+No bare metal touches a neighbour, and no red wire touches a black one.
+
+4. First power-on
+Save this as lock1_test.py:
+
+With the adapter still unplugged, run python3 lock1_test.py. The relay clicks and the lock stays still.
+
+Plug the adapter in and run it again. Pass: the lock moves for 2 seconds and stops, and nothing gets warm.
+
+Smell, smoke, buzzing or heat: unplug the adapter first.
+
+If the lock does not move, put the meter on DC volts across the lock's two wires while the relay is on. About 12 V means the lock itself is stuck or faulty. 0 V means a wiring fault: check the COM and NO terminals and the jack.
+
+Step 7: both locks together and the current check
+Lock 2 goes in the same way as lock 1; then you measure what both locks draw together, and that total must stay under 80% of the adapter's rating.
+Unplug the adapter.
+
+Wire lock 2. A short thick red wire joins relay 2's COM terminal to relay 1's COM terminal. Relay 2's NO terminal goes to one lock 2 wire, and the other lock 2 wire goes to the jack's − terminal. Fit the second 1N4007 across relay 2's NO terminal and the jack's − terminal, stripe on the NO side.
+
+With the adapter still unplugged and the meter on continuity, check there is no beep between the jack's + and − terminals.
+
+Run the lock script below and press Enter for each pulse. Lock 2 should move on its own, then both together.
+
+
+Keep every pulse to 2 seconds during these tests. The emergency mode in the software holds both locks for up to 15 seconds, and that is tested later in the test matrix.
+Measure the current
+This shows whether the adapter is big enough. If you are not confident with the meter, ask before you start; a wrong setting can blow the meter's fuse.
+Unplug the adapter. Unscrew the thick red wire from the jack's + terminal.
+
+Set the meter to DC current, the 10 A range. Put the red lead in the socket marked 10A, not the mA or V socket, and the black lead in COM.
+
+Touch the red probe to the jack's + terminal and the black probe to the bare end of the red wire you removed. The meter now sits in the line.
+
+Plug in the adapter. Run the script and read the meter while each pulse is on: lock 1, lock 2, both.
+
+Unplug the adapter, screw the red wire back on, and put the meter back on its voltage setting.
+
+Never touch the probes across the adapter or across the jack's two terminals while the meter is on a current range. That is a short circuit.
+If you do not use the meter, add up the current printed on the two lock labels or listings and use that figure instead.
+Both locks together
+ | What it means
+ | What to do
+ | 
+Under 80% of the adapter rating (1.2 A for a 1.5 A adapter)
+ | Enough margin
+ | Continue
+ | 
+80% to 100%
+ | Too close; the voltage can sag and a lock may not move
+ | Order a 12V adapter rated 2 A or more
+ | 
+Over 100%
+ | The adapter is overloaded
+ | Stop and order a larger adapter
+ | 
+The meter reads 0
+ | Wrong socket, blown meter fuse, or the wire is not in the line
+ | Recheck steps 2 and 3
+ | 
+Step 8: webcams, case, fan and mounting
+The last parts carry the least risk: plug in the webcams, power the fan, close the case and mount the locks.
+Webcams
+Plug both webcams into USB ports on the Pi.
+
+List the camera devices with ls /dev/video*. Each camera usually creates two entries.
+
+Take a test photo from each: fswebcam -d /dev/video0 -S 10 --no-banner -r 640x480 cam_a.jpg, then the same with the next camera's device number (often /dev/video2) and cam_b.jpg. If a number gives an error, try the next one. -S 10 skips the first ten frames, which avoids the black first picture common with webcams.
+
+Copy the photos to your laptop with scp yourusername@keycard.local:cam_a.jpg . and open them.
+
+Pass: two real pictures, not black.
+Fan
+Power off. Connect the fan's red wire to Pi pin 4 (5 V) and its black wire to Pi pin 20 (GND), using female-to-male jumper wires if the fan has a plug. If it has a third wire for speed, leave it unconnected. Pass: the fan spins when the Pi powers on.
+Case and mounting
+Fit the Pi in its case only if the header stays reachable. If the lid blocks the pins, leave it off until the project is finished.
+
+Once every test has passed, screw the two locks onto the mounting board using the screw kit. Keep the 12V wires tidy and away from the Pi's pins.
+
+Take photos of the finished wiring now, from above and close up, for the thesis.
+
+If something does not work
+Unplug first, then look: most faults are a wire in the wrong place, a loose joint or a turned-around part.
+What you see
+ | Likely cause
+ | What to do
+ | 
+The Pi will not start
+ | Weak supply or cable, card not seated
+ | Use the official USB-C supply, reseat the microSD card
+ | 
+A lightning-bolt icon, or throttled is not 0x0
+ | The supply or cable cannot give enough current
+ | Use the official 5.1 V 3 A supply and its cable
+ | 
+SSH cannot find the Pi
+ | Not on the same network, .local names not working
+ | Find the Pi's IP address in the router and use ssh yourusername@that.ip
+ | 
+/dev/spidev* is missing
+ | SPI is off, or no reboot after turning it on
+ | Redo Step 0 point 5, then reboot
+ | 
+A reader prints 0x0 or 0xff
+ | The chip is not answering: power, ground, a data wire, select or reset is wrong, or a bad solder joint
+ | Recheck the wire table pin by pin against the labels on the board, then reheat the joints
+ | 
+Reader 1 answers but reader 2 does not
+ | Reader 2's own SDA or RST is on the wrong pin, or its shared wires do not reach the strips
+ | Reader 2 uses pins 26 and 18. Check its three shared wires
+ | 
+A reader or the Pi gets hot, or the Pi restarts
+ | A short circuit, often a 5 V wire on a reader
+ | Unplug at once and look for a touching wire or a wire on the wrong pin
+ | 
+An LED never lights
+ | Turned around, wrong pin, no ground, or an open resistor
+ | Swap the legs, check the pin number, check the short leg reaches GND
+ | 
+An LED is very dim
+ | The wrong resistor value
+ | Measure the resistor: it should read about 220 Ω
+ | 
+The button prints nothing
+ | Wrong pin, or a terminal not connected to GND
+ | Meter on continuity: it should beep only while the button is pressed
+ | 
+The relay never clicks
+ | JD-VCC not on 5 V, VCC not on 3.3 V, ground missing, or the wrong IN pin
+ | Recheck the relay table; make sure the jumper cap is off
+ | 
+A relay clicks at the wrong time
+ | The board is active-high, or it fires during boot
+ | Tell the team; see the boot check in Step 5
+ | 
+The relay clicks but the lock does not move
+ | No 12V, the lock wire on NC instead of NO, or a loose screw
+ | Meter on DC volts across the lock's wires while the relay is on: about 12 V
+ | 
+The relay buzzes or chatters
+ | The supply sags, or a short on the 12V side
+ | Unplug and check the 12V wiring
+ | 
+The adapter is hot
+ | It is overloaded
+ | Unplug and redo the current check in Step 7
+ | 
+A webcam is not listed
+ | Cable or port
+ | Try another USB port; run ls /dev/video* again
+ | 
+A diode or resistor is hot
+ | Wrong value or part in the wrong place
+ | Unplug and recheck the drawing
+ | 
+Final check before the first full power-on
+The whole rig is ready for the first full power-on only when two people have ticked every line below, one of them not the builder.
+Every wire matches the tables in Steps 1 to 6, traced with a finger from end to end
+
+The orange wires end on the 3.3 V rail, and only the red wires touch 5 V
+
+The relay board's jumper cap is off, and JD-VCC, VCC and GND are wired as in Step 5
+
+Each lock uses COM and NO, and nothing is on NC
+
+Both diodes have their stripe on the NO side
+
+The 12V wires never touch the Pi's pins, the breadboard or each other
+
+No bare metal sticks out of a terminal, and every screw is tight (give each wire a gentle tug)
+
+Every LED's short leg goes to ground
+
+The current check from Step 7 passed
+
+Every test from Steps 0 to 8 passed on the same day
+
+Photos of the wiring are taken before the case is closed
+
+When to stop and ask: any smell, smoke or heat; any test that fails twice; anything in this guide that does not match what is in front of you.
+","complete":true},"frame":{"slug":"9f3d3aa2-011f-4e3f-960e-d6af2de327ab","url":"https://claude.ai/artifact/LfV87nqZhykZUQf7Nkhnfk","artifactUrl":"https://claude.ai/artifact/LfV87nqZhykZUQf7Nkhnfk"}}
+
+This doc takes suggestions. Rewording what is already here ("tighten", "improve", "review", "clean up", "this is clunky") → lay the changes in the doc as suggestions: guide( items = ["topic.index", "topic.suggestions"] ) first. Small fixes met on the way (a typo) go in as suggestions with them. The same when asked to suggest, propose or mark up, when the person wants to look before it goes in, and for a question that invites changes ("Any suggestions?", "What would you change?"): suggestions in the doc on this reply, not a list in chat and not comments. An ask for only an exact fix (a typo, a stated fact), new content, a delete or a move → save the edit as usual; the same in a doc you made in this chat, for a rewrite of the whole doc, when told to edit directly, and on an unattended run. While the person is in Suggesting mode, lay it as a suggestion. The person tells you in chat to go ahead with suggestions you laid on an earlier reply ("go ahead", "do the second one") → accept the ones they mean, one call each (topic.suggestions), rather than write the change again. Any other question about the doc → answer in chat.
