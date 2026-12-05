@@ -1,0 +1,97 @@
+from PySide6.QtCore import QByteArray, QMimeData, QPointF, Qt
+from PySide6.QtGui import QDropEvent
+from pytestqt.qtbot import QtBot
+
+from keycardsim.model.pins import PHYSICAL, Wiring
+from keycardsim.model.records import Card, Role
+from keycardsim.model.rig import Rig
+from keycardsim.model.store import UNKNOWN_UID
+from keycardsim.ui.card_tray import UID_MIME, CardTray
+from keycardsim.ui.rig_view import RigView
+
+
+def make_view(
+    qtbot: QtBot, doors: int = 2, wiring: Wiring = Wiring.DIRECT
+) -> tuple[RigView, Rig]:
+    view = RigView()
+    qtbot.addWidget(view)
+    view.resize(1200, 800)
+    view.show()
+    rig = Rig(doors, wiring)
+    view.set_rig(rig)
+    return view, rig
+
+
+def drop(view: RigView, uid: str, door_id: int) -> None:
+    mime = QMimeData()
+    mime.setData(UID_MIME, QByteArray(uid.encode("ascii")))
+    event = QDropEvent(
+        QPointF(view.reader_point(door_id)),
+        Qt.DropAction.CopyAction,
+        mime,
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.NoModifier,
+    )
+    view.dropEvent(event)
+
+
+def test_dropping_a_card_on_a_reader_taps_it_and_lights_the_green_led(qtbot: QtBot) -> None:
+    view, rig = make_view(qtbot)
+    drop(view, "3E640E07", 1)
+    rig.advance(0.1)
+    view.show_state(rig.state())
+    assert len(rig.state().log) == 1
+    assert view.drawing().units[1].green.lit
+    assert view.drawing().pins[PHYSICAL[5]].lit  # GPIO5 drives the green LED
+    assert not view.drawing().pins[PHYSICAL[17]].lit  # relay input pulled low
+
+
+def test_door_at_finds_the_reader_under_a_point(qtbot: QtBot) -> None:
+    view, _ = make_view(qtbot)
+    assert view.door_at(view.reader_point(2)) == 2
+
+
+def test_clicking_the_button_toggles_emergency(qtbot: QtBot) -> None:
+    view, rig = make_view(qtbot)
+    center = view.drawing().button.sceneBoundingRect().center()
+    qtbot.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, pos=view.mapFromScene(center))
+    rig.advance(0.3)
+    assert rig.state().emergency
+
+
+def test_one_unit_per_door_and_a_hub_above_four(qtbot: QtBot) -> None:
+    view, _ = make_view(qtbot, 7, Wiring.EXPANDER)
+    assert sorted(view.drawing().units) == list(range(1, 8))
+    assert view.drawing().hub is not None
+    small, _ = make_view(qtbot, 4, Wiring.DIRECT)
+    assert small.drawing().hub is None
+
+
+def test_the_camera_flashes_when_it_takes_a_photo(qtbot: QtBot) -> None:
+    view, rig = make_view(qtbot)
+    rig.tap("DEADBEEF", 2)
+    rig.advance(0.1)
+    view.show_state(rig.state())
+    assert view.drawing().units[2].camera.lit
+    rig.advance(1.0)
+    view.show_state(rig.state())
+    assert not view.drawing().units[2].camera.lit
+
+
+def test_a_disturbed_reader_says_so(qtbot: QtBot) -> None:
+    view, rig = make_view(qtbot)
+    rig.set_interference(True)
+    rig.set_reinit_fix(False)
+    rig.tap("3E640E07", 1)
+    rig.advance(0.1)
+    view.show_state(rig.state())
+    assert "disturbed" in view.drawing().units[2].status.text()
+
+
+def test_the_tray_lists_every_card_and_the_unknown_one(qtbot: QtBot) -> None:
+    tray = CardTray()
+    qtbot.addWidget(tray)
+    tray.set_cards([Card("3E640E07", "Room 101", Role.GUEST, 1, True)])
+    assert tray.uids() == ["3E640E07", UNKNOWN_UID]
+    mime = tray.mimeData([tray.item(0)])
+    assert bytes(mime.data(UID_MIME).data()) == b"3E640E07"
