@@ -20,6 +20,12 @@ def test_choosing_a_diode_mode(qtbot: QtBot) -> None:
     assert rig.state().diode is DiodeMode.BACKWARDS
     assert view.chart.mode is DiodeMode.BACKWARDS
     assert "short" in view.explanation.text()
+    row = next(
+        r
+        for r in range(view.checks_table.rowCount())
+        if view.checks_table.item(r, 0).text() == "Flyback diodes"
+    )
+    assert view.checks_table.item(row, 1).text() == "flagged"
 
 
 def test_checks_table_lists_every_check(qtbot: QtBot) -> None:
@@ -45,3 +51,12 @@ def test_the_chart_paints_in_every_mode(qtbot: QtBot) -> None:
     for mode in DiodeMode:
         view.chart.set_mode(mode)
         assert not view.chart.grab().isNull()
+    view.chart.set_mode(DiodeMode.CORRECT)
+    correct = view.chart.grab().toImage()
+    view.chart.set_mode(DiodeMode.MISSING)
+    assert correct != view.chart.grab().toImage()
+    assert any(
+        (c := correct.pixelColor(x, y)).red() > 200 and 100 < c.green() < 170 and c.blue() < 80
+        for x in range(correct.width())
+        for y in range(correct.height())
+    )

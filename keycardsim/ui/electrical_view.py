@@ -119,6 +119,7 @@ class ElectricalView(QWidget):
             ["Check", "Status", "Now", "Worst case", "Why / what to do"]
         )
         self.checks_table.verticalHeader().setVisible(False)
+        self.checks_table.setWordWrap(True)
         self.checks_table.horizontalHeader().setStretchLastSection(True)
         title = QLabel("Electrical")
         title.setStyleSheet("font-weight: 700; font-size: 14px;")
@@ -183,9 +184,12 @@ class ElectricalView(QWidget):
             for column, text in enumerate(cells):
                 item = QTableWidgetItem(text)
                 item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+                if column == 4:
+                    item.setToolTip(advice)
                 if column == 1:
                     item.setForeground(QColor(STATUS_COLORS[check.status]))
                 self.checks_table.setItem(row, column, item)
+        self.checks_table.resizeRowsToContents()
 
     def _diode_slot(self, mode: DiodeMode) -> Callable[[bool], None]:
         def chosen(checked: bool) -> None:
@@ -200,3 +204,4 @@ class ElectricalView(QWidget):
         self._rig.set_diode(mode)
         self.chart.set_mode(mode)
         self.explanation.setText(release(mode).summary)
+        self.show_state(self._rig.state())
