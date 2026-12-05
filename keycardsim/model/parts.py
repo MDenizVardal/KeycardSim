@@ -1,0 +1,29 @@
+"""Electrical constants (spec §3.8). Each line says where its value comes from."""
+
+LOCK_VOLTS = 12.0  # seller listing: 9.6 W at 0.8 A
+LOCK_AMPS = 0.8  # seller listing maximum
+LOCK_OHMS = LOCK_VOLTS / LOCK_AMPS  # 15 ohm
+LOCK_HENRY = 0.05  # assumed, as in reference/falstad
+ADAPTER_12V_AMPS = 1.5  # adapter label
+STANDARD_12V_AMPS = (1.5, 2.0, 3.0, 5.0, 10.0, 15.0, 20.0, 30.0)  # common adapter sizes
+DIODE_DROP_VOLTS = 0.9  # 1N4007 typical
+DIODE_RATING_AMPS = 1.0  # 1N4007 average forward current
+ARC_VOLTS = 300.0  # air breaks down across a small gap near this
+RAIL_3V3_VOLTS = 3.3
+LED_DROP_VOLTS = {"green": 2.1, "red": 2.0}  # assumed typical
+LED_OHMS = 220.0  # as built
+GPIO_PIN_LIMIT_MA = 16.0  # Raspberry Pi GPIO documentation
+GPIO_TOTAL_LIMIT_MA = 50.0  # Raspberry Pi GPIO documentation
+MCP_PIN_LIMIT_MA = 25.0  # Microchip MCP23017 datasheet
+MCP_CHIP_LIMIT_MA = 150.0  # Microchip MCP23017 datasheet
+MCP_SUPPLY_MA = 1.0  # MCP23017 datasheet typical
+RELAY_COIL_MA = 72.0  # SRD-05VDC-SL-C typical
+RELAY_INPUT_MA = (3.3 - 1.2) / 1.0  # assumed: optocoupler drop 1.2 V over a 1 kOhm resistor
+READER_MA = 13.5  # NXP MFRC522 datasheet typical (6.5 mA digital + 7 mA analog)
+RAIL_3V3_LIMIT_MA = 50.0  # eLinux figure, disputed: shown as assumed
+PI_SUPPLY_AMPS = 3.0  # official Pi 4 power supply
+PI_OWN_AMPS = 1.2  # assumed, Pi 4 under load
+CAMERA_AMPS = 0.2  # assumed, one USB webcam
+USB_PORTS = 4  # Pi 4: 2 x USB 3, 2 x USB 2
+POLL_MS_PER_READER = 5.0  # assumed: one RC522 request and anticollision
+POLL_ROUND_LIMIT_MS = 250.0  # a 0.5 s tap must be seen at least twice
