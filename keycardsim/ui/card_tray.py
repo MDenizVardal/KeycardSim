@@ -1,4 +1,4 @@
-"""Cards to drag onto a reader. Mirrors the app's card list, plus the unknown card."""
+"""Cards to drag onto a door. Mirrors the app's card list, plus the unknown card."""
 
 from collections.abc import Sequence
 
@@ -16,7 +16,7 @@ class CardTray(QListWidget):
         super().__init__()
         self.setDragEnabled(True)
         self.setDragDropMode(QAbstractItemView.DragDropMode.DragOnly)
-        self.setToolTip("Drag a card onto a reader to tap it")
+        self.setToolTip("Drag a card onto a door to tap it on its reader")
         self._cards: list[Card] | None = None
 
     def set_cards(self, cards: list[Card]) -> None:

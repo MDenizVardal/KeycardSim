@@ -117,7 +117,7 @@ class MainWindow(QMainWindow):
         left_box = QVBoxLayout(left)
         left_box.setContentsMargins(0, 0, 0, 0)
         left_box.addWidget(self.rig_view, 1)
-        left_box.addWidget(QLabel("Card tray: drag a card onto a reader"))
+        left_box.addWidget(QLabel("Card tray: drag a card onto a door"))
         self.tray.setMaximumHeight(130)
         left_box.addWidget(self.tray)
         right = QSplitter(Qt.Orientation.Vertical)
