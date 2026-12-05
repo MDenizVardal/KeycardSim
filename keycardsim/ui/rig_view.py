@@ -27,6 +27,8 @@ class RigView(QGraphicsView):
         self.setBackgroundBrush(QColor("#11151c"))
         self.setDragMode(QGraphicsView.DragMode.ScrollHandDrag)
         self.setAcceptDrops(True)
+        self.setTransformationAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
+        self._fitted = False
         self._rig: Rig | None = None
         self._drawing: Drawing | None = None
 
@@ -49,6 +51,7 @@ class RigView(QGraphicsView):
         return self._drawing
 
     def fit(self) -> None:
+        self._fitted = True
         self.resetTransform()
         self.fitInView(self.sceneRect(), Qt.AspectRatioMode.KeepAspectRatio)
 
@@ -68,7 +71,8 @@ class RigView(QGraphicsView):
 
     def showEvent(self, event: QShowEvent) -> None:
         super().showEvent(event)
-        self.fit()
+        if not self._fitted:
+            self.fit()
 
     def wheelEvent(self, event: QWheelEvent) -> None:
         factor = ZOOM_STEP if event.angleDelta().y() > 0 else 1 / ZOOM_STEP

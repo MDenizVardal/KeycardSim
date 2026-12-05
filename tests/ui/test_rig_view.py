@@ -2,7 +2,8 @@ from PySide6.QtCore import QByteArray, QMimeData, QPointF, Qt
 from PySide6.QtGui import QDropEvent
 from pytestqt.qtbot import QtBot
 
-from keycardsim.model.pins import PHYSICAL, Wiring
+from keycardsim.model.devices import DiodeMode
+from keycardsim.model.pins import PHYSICAL, ExpanderPin, Wiring
 from keycardsim.model.records import Card, Role
 from keycardsim.model.rig import Rig
 from keycardsim.model.store import UNKNOWN_UID
@@ -86,6 +87,7 @@ def test_a_disturbed_reader_says_so(qtbot: QtBot) -> None:
     rig.advance(0.1)
     view.show_state(rig.state())
     assert "disturbed" in view.drawing().units[2].status.text()
+    assert "disturbed" in view.drawing().units[1].status.text()
 
 
 def test_the_tray_lists_every_card_and_the_unknown_one(qtbot: QtBot) -> None:
@@ -95,3 +97,57 @@ def test_the_tray_lists_every_card_and_the_unknown_one(qtbot: QtBot) -> None:
     assert tray.uids() == ["3E640E07", UNKNOWN_UID]
     mime = tray.mimeData([tray.item(0)])
     assert bytes(mime.data(UID_MIME).data()) == b"3E640E07"
+
+
+def test_a_reader_shows_re_initialised_after_a_relay_change(qtbot: QtBot) -> None:
+    view, rig = make_view(qtbot)
+    rig.tap("3E640E07", 1)
+    rig.advance(0.4)
+    view.show_state(rig.state())
+    assert "re-initialised" in view.drawing().units[2].status.text()
+
+
+def test_a_backwards_diode_shows_the_short_and_keeps_the_door_locked(qtbot: QtBot) -> None:
+    view, rig = make_view(qtbot)
+    rig.set_diode(DiodeMode.BACKWARDS)
+    rig.tap("3E640E07", 1)
+    rig.advance(0.1)
+    view.show_state(rig.state())
+    assert view.drawing().supply_text.text() == "SHORT CIRCUIT"
+    assert view.drawing().units[1].lock_text.text() == "LOCKED"
+
+
+def test_the_expander_output_of_a_green_led_lights(qtbot: QtBot) -> None:
+    view, rig = make_view(qtbot, 6, Wiring.EXPANDER)
+    rig.tap("A1000106", 6)
+    rig.advance(0.1)
+    view.show_state(rig.state())
+    assert view.drawing().expander_pins[ExpanderPin(0, 14)].lit
+    assert not view.drawing().expander_pins[ExpanderPin(0, 13)].lit
+
+
+def test_no_wire_crosses_a_door_unit_except_its_own(qtbot: QtBot) -> None:
+    for doors, wiring in ((7, Wiring.EXPANDER), (5, Wiring.DIRECT)):
+        view, _ = make_view(qtbot, doors, wiring)
+        drawing = view.drawing()
+        frames = {
+            d: u.frame.sceneBoundingRect().adjusted(2, 2, -2, -2) for d, u in drawing.units.items()
+        }
+        assert drawing.wire_items
+        for item, door in drawing.wire_items:
+            for step in range(301):
+                point = item.mapToScene(item.path().pointAtPercent(step / 300))
+                for other, frame in frames.items():
+                    assert other == door or not frame.contains(point), (item.toolTip(), other)
+
+
+def test_signal_wires_name_their_level(qtbot: QtBot) -> None:
+    view, _ = make_view(qtbot)
+    wires = view.drawing().signal_wires
+    assert wires
+    assert all("HIGH" in w.item.toolTip() or "LOW" in w.item.toolTip() for w in wires)
+
+
+def test_every_bus_is_labelled(qtbot: QtBot) -> None:
+    view, _ = make_view(qtbot, 7, Wiring.EXPANDER)
+    assert {label.text() for label in view.drawing().bus_labels} == {"SPI", "5 V", "12 V", "I2C"}

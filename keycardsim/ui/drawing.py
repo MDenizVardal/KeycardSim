@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QPainterPath, QPen
 from PySide6.QtWidgets import (
+    QAbstractGraphicsShapeItem,
     QGraphicsEllipseItem,
     QGraphicsItem,
     QGraphicsPathItem,
@@ -17,24 +18,19 @@ from PySide6.QtWidgets import (
 
 from keycardsim.model.devices import DiodeMode
 from keycardsim.model.pins import (
-    BUTTON_GPIO,
     EXPANDER_BASE_ADDRESS,
     HEADER,
-    PHYSICAL,
     POWER_PINS,
-    SPI_GPIOS,
+    ExpanderPin,
     Gpio,
     Output,
     roles,
 )
 from keycardsim.model.rig import DoorState, RigState
+from keycardsim.ui.wiring import SUPPLY_Y, UNIT_H, UNIT_W, Router, Signal, unit_origin
 
 READER_KEY = 0  # QGraphicsItem.data() key that holds a reader's door id
-UNIT_W, UNIT_H, UNIT_GAP = 220.0, 190.0, 20.0
-GRID_X, GRID_COLUMNS = 440.0, 4
-LANE_X, LANE_SPAN = 370.0, 48.0
-SPI_X, POWER_X = GRID_X - 10.0, GRID_X - 18.0
-SUPPLY_Y = 580.0
+GRID_COLUMNS = 4
 ARC_SECONDS = 0.4
 PHOTO_FLASH_SECONDS = 0.5
 
@@ -45,6 +41,7 @@ RED_ON, RED_OFF = "#ff4545", "#3a1717"
 WIRE_ON, WIRE_OFF = "#ffd84d", "#596273"
 SPI_COLOR, I2C_ON, I2C_OFF = "#4d8dff", "#e0c3ff", "#7b5cc4"
 POWER_ON, POWER_OFF, SHORT = "#ff8c1a", "#7a2e2e", "#ff2d2d"
+V5_ON, V5_OFF = "#ff4545", "#5c2a2a"
 RAIL_COLORS = {"3V3": "#ff9f43", "5V": "#ff4545", "GND": "#111111"}
 BUTTON_UP, BUTTON_DOWN = "#b3261e", "#ff6b5e"
 LOCK_OPEN, LOCK_SHUT = "#1f7a45", "#3a3f4b"
@@ -54,21 +51,12 @@ DIODE_NOTES = {
     DiodeMode.BACKWARDS: "reversed",
 }
 
-Signal = tuple[Output, bool]  # (pin, active when low)
 
 
 def _pen(color: str, width: float = 2.0) -> QPen:
     pen = QPen(QColor(color), width)
     pen.setCapStyle(Qt.PenCapStyle.RoundCap)
     return pen
-
-
-def _route(start: QPointF, lane_x: float, end: QPointF) -> QPainterPath:
-    path = QPainterPath(start)
-    path.lineTo(lane_x, start.y())
-    path.lineTo(lane_x, end.y())
-    path.lineTo(end)
-    return path
 
 
 def _contact_path(closed: bool) -> QPainterPath:
@@ -169,6 +157,46 @@ class DoorUnit:
     diode_text: QGraphicsSimpleTextItem
     loop: QGraphicsPathItem
     arc: QGraphicsSimpleTextItem
+    frame: QGraphicsRectItem
+
+
+ROUTE_STYLE = {
+    "spi": (SPI_COLOR, 3.0),
+    "i2c": (I2C_OFF, 1.5),
+    "v12": (POWER_OFF, 3.0),
+    "v5": (V5_OFF, 3.0),
+    "signal": (WIRE_OFF, 1.5),
+}
+ROUTE_TIPS = {
+    "spi": "SPI bus: SCK GPIO11, MOSI GPIO10, MISO GPIO9 to every reader",
+    "i2c": "I2C bus: SDA GPIO2, SCL GPIO3 to the MCP23017 chips",
+    "v12": "12 V from the adapter to every relay COM",
+    "v5": "5 V from the header to every relay board (JD-VCC)",
+}
+
+
+def pin_label(pin: Output) -> str:
+    if isinstance(pin, Gpio):
+        return f"GPIO{pin.n}"
+    return f"MCP 0x{EXPANDER_BASE_ADDRESS + pin.chip:02X}.{pin.n}"
+
+
+def level_text(state: RigState, pin: Output) -> str:
+    level = state.levels.get(pin)
+    text = "" if level is None else f" · {'HIGH' if level else 'LOW'}"
+    ma = state.electrical.output_ma.get(pin)
+    return text if ma is None else f"{text} · {ma:.1f} mA"
+
+
+def photo_times(state: RigState) -> dict[int, float]:
+    """Latest photo of each door within the flash time; the log is oldest first."""
+    times: dict[int, float] = {}
+    for entry in reversed(state.log):
+        if state.time - entry.time >= PHOTO_FLASH_SECONDS:
+            break
+        if entry.frame is not None:
+            times.setdefault(entry.door_id, entry.time)
+    return times
 
 
 class Drawing:
@@ -176,85 +204,128 @@ class Drawing:
         self, scene: QGraphicsScene, state: RigState, on_button: Callable[[], None]
     ) -> None:
         self._scene = scene
+        self._last: dict[tuple[int, str], object] = {}
         self.pins: dict[int, Lamp] = {}
         self._pin_text: dict[int, str] = {}
+        self.expander_pins: dict[ExpanderPin, Lamp] = {}
+        self._expander_text: dict[ExpanderPin, str] = {}
         self.units: dict[int, DoorUnit] = {}
         self._origins: dict[int, QPointF] = {}
-        self._wires: list[Wire] = []
-        self._i2c: list[QGraphicsPathItem] = []
+        self.wire_items: list[tuple[QGraphicsPathItem, int | None]] = []
+        self.signal_wires: list[Wire] = []
+        self._buses: dict[str, list[QGraphicsPathItem]] = {kind: [] for kind in ROUTE_TIPS}
+        self.bus_labels: list[QGraphicsSimpleTextItem] = []
         self._names = roles(state.plan)
         self._build_pi(self._names)
         self.button = self._build_button(on_button)
-        self._supply, self._supply_text = self._build_supply()
+        self._supply, self.supply_text = self._build_supply()
         chips = self._build_expanders(state.plan.expanders)
         columns = min(GRID_COLUMNS, len(state.doors))
         for index, door in enumerate(state.doors):
-            col, row = index % columns, index // columns
-            origin = QPointF(GRID_X + col * (UNIT_W + UNIT_GAP), row * (UNIT_H + UNIT_GAP))
+            origin = unit_origin(index, columns)
             self._origins[door.id] = origin
             self.units[door.id] = self._build_unit(door, origin)
-        self._power = self._build_buses()
-        self._build_signal_wires(state, chips)
+        router = Router(state.plan, self._origins, self.pin_point, [chip.rect() for chip in chips])
+        self._add_routes(router)
         self.hub = self._build_hub() if len(state.doors) > 4 else None
 
     def pin_point(self, physical: int) -> QPointF:
         return self.pins[physical].sceneBoundingRect().center()
 
+    def _changed(self, item: object, key: str, value: object) -> bool:
+        """True when value differs from the last one stored for this item and key."""
+        slot = (id(item), key)
+        if self._last.get(slot) == value:
+            return False
+        self._last[slot] = value
+        return True
+
+    def _tip(self, item: QGraphicsItem, text: str) -> None:
+        if self._changed(item, "tip", text):
+            item.setToolTip(text)
+
+    def _text(self, item: QGraphicsSimpleTextItem, text: str) -> None:
+        if self._changed(item, "text", text):
+            item.setText(text)
+
+    def _line(self, item: QAbstractGraphicsShapeItem, color: str, width: float = 2.0) -> None:
+        if self._changed(item, "pen", (color, width)):
+            item.setPen(_pen(color, width))
+
+    def _fill(self, item: QAbstractGraphicsShapeItem, color: str) -> None:
+        if self._changed(item, "brush", color):
+            item.setBrush(QColor(color))
+
     def show(self, state: RigState) -> None:
-        for physical, gpio in HEADER.items():
-            level = state.levels.get(Gpio(gpio))
-            self.pins[physical].set_lit(bool(level))
-            suffix = "" if level is None else f" · {'HIGH' if level else 'LOW'}"
-            ma = state.electrical.output_ma.get(Gpio(gpio))
-            if ma is not None:
-                suffix += f" · {ma:.1f} mA"
-            self.pins[physical].setToolTip(self._pin_text[physical] + suffix)
-        for wire in self._wires:
-            on = any(_active(state.levels, signal) for signal in wire.signals)
-            wire.item.setPen(_pen(WIRE_ON if on else WIRE_OFF, 1.5))
-        for item in self._i2c:
-            item.setPen(_pen(I2C_ON if state.i2c_active else I2C_OFF, 1.5))
-        self.button.setBrush(QColor(BUTTON_DOWN if state.button_pressed else BUTTON_UP))
-        powered = any(door.lock_open for door in state.doors)
-        color = SHORT if state.shorted else POWER_ON if powered else POWER_OFF
-        self._power.setPen(_pen(color, 3))
-        self._supply.setBrush(QColor("#5c1414" if state.shorted else PANEL))
-        amps = state.electrical.now.amps_12v
-        self._supply_text.setText("SHORT CIRCUIT" if state.shorted else f"{amps:.1f} A of 1.5 A")
-        photos: dict[int, float] = {}
-        for entry in state.log:
-            if entry.frame is not None:
-                photos[entry.door_id] = entry.time
+        self._show_pins(state)
+        self._show_wires(state)
         for door in state.doors:
             self._show_door(self.units[door.id], door, state)
-            taken = photos.get(door.id)
-            flash = taken is not None and state.time - taken < PHOTO_FLASH_SECONDS
-            self.units[door.id].camera.set_lit(flash)
+        flashes = photo_times(state)
+        for door in state.doors:
+            self.units[door.id].camera.set_lit(door.id in flashes)
+
+    def _show_pins(self, state: RigState) -> None:
+        for physical, gpio in HEADER.items():
+            pin = Gpio(gpio)
+            self.pins[physical].set_lit(bool(state.levels.get(pin)))
+            self._tip(self.pins[physical], self._pin_text[physical] + level_text(state, pin))
+        for out, lamp in self.expander_pins.items():
+            lamp.set_lit(bool(state.levels.get(out)))
+            self._tip(lamp, self._expander_text[out] + level_text(state, out))
+
+    def _show_wires(self, state: RigState) -> None:
+        for wire in self.signal_wires:
+            on = any(_active(state.levels, signal) for signal in wire.signals)
+            self._line(wire.item, WIRE_ON if on else WIRE_OFF, 1.5)
+            lines = [
+                f"{self._names.get(pin, str(pin))} · {pin_label(pin)}{level_text(state, pin)}"
+                for pin, _ in wire.signals
+            ]
+            self._tip(wire.item, "\n".join(lines))
+        for item in self._buses["i2c"]:
+            self._line(item, I2C_ON if state.i2c_active else I2C_OFF, 1.5)
+        self._fill(self.button, BUTTON_DOWN if state.button_pressed else BUTTON_UP)
+        powered = any(door.lock_open for door in state.doors)
+        color = SHORT if state.shorted else POWER_ON if powered else POWER_OFF
+        for item in self._buses["v12"]:
+            self._line(item, color, 3)
+        energized = any(door.relay_closed for door in state.doors)
+        for item in self._buses["v5"]:
+            self._line(item, V5_ON if energized else V5_OFF, 3)
+        self._fill(self._supply, "#5c1414" if state.shorted else PANEL)
+        amps = state.electrical.now.amps_12v
+        self._text(self.supply_text, "SHORT CIRCUIT" if state.shorted else f"{amps:.1f} A of 1.5 A")
 
     def _show_door(self, unit: DoorUnit, door: DoorState, state: RigState) -> None:
-        unit.title.setText(door.name)
+        self._text(unit.title, door.name)
         unit.green.set_lit(door.green)
         unit.red.set_lit(door.red)
-        unit.status.setText(reader_status(door))
-        unit.contact.setPath(_contact_path(door.relay_closed))
-        unit.lock.setBrush(QColor(LOCK_OPEN if door.lock_open else LOCK_SHUT))
-        unit.lock_text.setText("OPEN" if door.lock_open else "LOCKED")
-        unit.diode.setPath(_diode_path(state.diode))
-        unit.diode_text.setText(DIODE_NOTES[state.diode])
+        self._text(unit.status, reader_status(door))
+        if self._changed(unit.contact, "path", door.relay_closed):
+            unit.contact.setPath(_contact_path(door.relay_closed))
+        self._fill(unit.lock, LOCK_OPEN if door.lock_open else LOCK_SHUT)
+        self._text(unit.lock_text, "OPEN" if door.lock_open else "LOCKED")
+        if self._changed(unit.diode, "path", state.diode):
+            unit.diode.setPath(_diode_path(state.diode))
+        self._text(unit.diode_text, DIODE_NOTES[state.diode])
         if state.shorted and door.relay_closed:
-            unit.loop.setPen(_pen(SHORT, 3))
+            self._line(unit.loop, SHORT, 3)
         elif door.lock_open:
             pen = QPen(QColor(POWER_ON), 3, Qt.PenStyle.DashLine)
             pen.setDashOffset(-state.time * 20)  # moving dashes: current flowing
             unit.loop.setPen(pen)
-        else:
+            self._last.pop((id(unit.loop), "pen"), None)
+        elif self._changed(unit.loop, "pen", "none"):
             unit.loop.setPen(QPen(Qt.PenStyle.NoPen))
         released = door.released_at
-        unit.arc.setVisible(
+        arc = (
             state.diode is DiodeMode.MISSING
             and released is not None
             and state.time - released < ARC_SECONDS
         )
+        if self._changed(unit.arc, "visible", arc):
+            unit.arc.setVisible(arc)
 
     def _label(
         self,
@@ -275,10 +346,18 @@ class Drawing:
             self._scene.addItem(item)
         return item
 
-    def _add_wire(self, path: QPainterPath, signals: list[Signal]) -> None:
-        item = self._scene.addPath(path, _pen(WIRE_OFF, 1.5))
-        item.setToolTip(" / ".join(self._names.get(pin, str(pin)) for pin, _ in signals))
-        self._wires.append(Wire(item, signals))
+    def _add_routes(self, router: Router) -> None:
+        for route in router.routes:
+            color, width = ROUTE_STYLE[route.kind]
+            item = self._scene.addPath(route.path, _pen(color, width))
+            self.wire_items.append((item, route.door))
+            if route.kind == "signal":
+                self.signal_wires.append(Wire(item, route.signals))
+            else:
+                item.setToolTip(ROUTE_TIPS[route.kind])
+                self._buses[route.kind].append(item)
+        for text, at in router.labels:
+            self.bus_labels.append(self._label(text, at.x(), at.y(), None, 8, MUTED))
 
     def _build_pi(self, names: dict[Output, str]) -> None:
         board = self._scene.addRect(QRectF(0, 0, 230, 440), _pen(OUTLINE, 1), QColor(BOARD))
@@ -298,7 +377,6 @@ class Drawing:
                 lamp = Lamp(rect, PIN_ON, PIN_OFF, board)
                 role = names.get(Gpio(gpio), "free")
                 self._pin_text[physical] = f"Pin {physical} · GPIO{gpio} · {role}"
-                lamp.setToolTip(self._pin_text[physical])
             self.pins[physical] = lamp
 
     def _build_button(self, on_button: Callable[[], None]) -> ButtonItem:
@@ -307,12 +385,6 @@ class Drawing:
         button.setPen(_pen(INK, 2))
         self._scene.addItem(button)
         self._label("EMERGENCY", 52, 536, None, 9)
-        start = self.pin_point(PHYSICAL[BUTTON_GPIO])
-        path = QPainterPath(start)
-        path.lineTo(135, start.y())
-        path.lineTo(135, 500)
-        path.lineTo(120, 500)
-        self._add_wire(path, [(Gpio(BUTTON_GPIO), True)])
         return button
 
     def _build_supply(self) -> tuple[QGraphicsRectItem, QGraphicsSimpleTextItem]:
@@ -332,12 +404,17 @@ class Drawing:
             chip = self._scene.addRect(
                 QRectF(250, y, 100, 66), _pen(OUTLINE, 1), QColor("#3b2f5c")
             )
+            chip.setZValue(1)  # wires from the header pass behind it
             chip.setToolTip(f"MCP23017 at 0x{address:02X}: 16 outputs, 4 doors")
-            self._label(f"MCP23017\n0x{address:02X}", 258, y + 12, chip, 9)
-            for offset, physical in enumerate((PHYSICAL[2], PHYSICAL[3])):  # SDA, SCL
-                end = QPointF(250, y + 20 + offset * 8)
-                path = _route(self.pin_point(physical), 238 + offset * 4, end)
-                self._i2c.append(self._scene.addPath(path, _pen(I2C_OFF, 1.5)))
+            self._label(f"MCP23017 0x{address:02X}", 258, y + 4, chip, 8)
+            for n in range(16):
+                lamp = Lamp(QRectF(256 + (n % 8) * 11, y + 24 + (n // 8) * 16, 9, 9),
+                            PIN_ON, PIN_OFF, chip)  # fmt: skip
+                out = ExpanderPin(index, n)
+                bank = f"{'GPA' if n < 8 else 'GPB'}{n % 8}"
+                role = self._names.get(out, "free")
+                self._expander_text[out] = f"MCP23017 0x{address:02X} {bank} · {role}"
+                self.expander_pins[out] = lamp
             chips.append(chip)
         return chips
 
@@ -390,60 +467,5 @@ class Drawing:
         arc.setVisible(False)
         return DoorUnit(
             title, reader, status, green, red, camera, contact, lock, lock_text, diode,
-            diode_text, loop, arc,
+            diode_text, loop, arc, frame,
         )  # fmt: skip
-
-    def _build_buses(self) -> QGraphicsPathItem:
-        origins = list(self._origins.values())
-        sck = self.pin_point(PHYSICAL[SPI_GPIOS["SCK"]])
-        spi = QPainterPath(sck)
-        spi.lineTo(SPI_X, sck.y())
-        spi.lineTo(SPI_X, max(o.y() for o in origins) + 58)
-        for origin in origins:
-            spi.moveTo(SPI_X, origin.y() + 58)
-            spi.lineTo(origin.x() + 8, origin.y() + 58)
-        bus = self._scene.addPath(spi, _pen(SPI_COLOR, 3))
-        bus.setToolTip("SPI bus: SCK GPIO11, MOSI GPIO10, MISO GPIO9 to every reader")
-        lowest = max(max(o.y() for o in origins) + 182, SUPPLY_Y + 20)
-        power = QPainterPath(QPointF(230, SUPPLY_Y + 20))
-        power.lineTo(POWER_X, SUPPLY_Y + 20)
-        power.moveTo(POWER_X, 0)
-        power.lineTo(POWER_X, lowest)
-        for origin in origins:
-            power.moveTo(POWER_X, origin.y() + 182)
-            power.lineTo(origin.x() + 214, origin.y() + 182)
-            power.lineTo(origin.x() + 214, origin.y() + 145)
-        item = self._scene.addPath(power, _pen(POWER_OFF, 3))
-        item.setToolTip("12 V from the adapter to every relay COM")
-        return item
-
-    def _build_signal_wires(self, state: RigState, chips: list[QGraphicsRectItem]) -> None:
-        gpio_doors = [d for d in state.doors if isinstance(state.plan.doors[d.id].relay, Gpio)]
-        total = 3 * len(gpio_doors) + (len(state.doors) - len(gpio_doors))
-        spacing = min(3.0, LANE_SPAN / max(total, 1))
-        lane = 0
-        for door in state.doors:
-            pins = state.plan.doors[door.id]
-            o = self._origins[door.id]
-            if isinstance(pins.relay, Gpio):
-                targets: list[tuple[Output, bool, QPointF]] = [
-                    (pins.relay, True, QPointF(o.x() + 108, o.y() + 80)),
-                    (pins.green, False, QPointF(o.x() + 116, o.y() + 42)),
-                    (pins.red, False, QPointF(o.x() + 140, o.y() + 42)),
-                ]
-                for pin, active_low, end in targets:
-                    assert isinstance(pin, Gpio)
-                    start = self.pin_point(PHYSICAL[pin.n])
-                    self._add_wire(_route(start, LANE_X + spacing * lane, end), [(pin, active_low)])
-                    lane += 1
-            else:
-                chip = chips[pins.relay.chip].rect()
-                start = QPointF(chip.right(), chip.center().y())
-                end = QPointF(o.x(), o.y() + 110)
-                signals: list[Signal] = [
-                    (pins.relay, True),
-                    (pins.green, False),
-                    (pins.red, False),
-                ]
-                self._add_wire(_route(start, LANE_X + spacing * lane, end), signals)
-                lane += 1
