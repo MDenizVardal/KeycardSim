@@ -1,5 +1,5 @@
-from PySide6.QtCore import QByteArray, QMimeData, QPointF, Qt
-from PySide6.QtGui import QDropEvent
+from PySide6.QtCore import QByteArray, QMimeData, QPoint, QPointF, Qt
+from PySide6.QtGui import QDropEvent, QWheelEvent
 from pytestqt.qtbot import QtBot
 
 from keycardsim.model.devices import DiodeMode
@@ -165,3 +165,45 @@ def test_a_rig_set_before_the_first_show_is_fitted_when_shown(qtbot: QtBot) -> N
     viewport = view.viewport().rect()
     assert viewport.contains(box)
     assert box.width() >= 0.8 * viewport.width() or box.height() >= 0.8 * viewport.height()
+
+
+def test_the_reader_status_hints_at_reset_when_the_fix_is_off(qtbot: QtBot) -> None:
+    view, rig = make_view(qtbot)
+    rig.set_interference(True)
+    rig.set_reinit_fix(False)
+    rig.tap("3E640E07", 1)
+    rig.advance(0.1)
+    view.show_state(rig.state())
+    assert "Reset to recover" in view.drawing().units[1].status.text()
+
+
+def test_the_drawing_names_the_relay_boards(qtbot: QtBot) -> None:
+    small, _ = make_view(qtbot, 2)
+    assert small.drawing().relay_label.text() == "Relay boards: 1 × 2-channel"
+    big, _ = make_view(qtbot, 20, Wiring.EXPANDER)
+    assert big.drawing().relay_label.text() == "Relay boards: 3 × 8-channel"
+    assert "active low" in big.drawing().relay_label.toolTip()
+
+
+def assert_fits(view: RigView) -> None:
+    box = view.mapFromScene(view.sceneRect()).boundingRect()
+    viewport = view.viewport().rect()
+    assert viewport.contains(box)
+    assert box.width() >= 0.8 * viewport.width() or box.height() >= 0.8 * viewport.height()
+
+
+def test_resizing_refits_until_the_user_zooms(qtbot: QtBot) -> None:
+    view, _ = make_view(qtbot)
+    view.resize(700, 500)
+    assert_fits(view)
+    view.resize(1500, 900)
+    assert_fits(view)
+    wheel = QWheelEvent(
+        QPointF(10, 10), QPointF(10, 10), QPoint(0, 0), QPoint(0, 120),
+        Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier,
+        Qt.ScrollPhase.NoScrollPhase, False,
+    )  # fmt: skip
+    view.wheelEvent(wheel)
+    zoomed = view.transform()
+    view.resize(900, 600)
+    assert view.transform() == zoomed

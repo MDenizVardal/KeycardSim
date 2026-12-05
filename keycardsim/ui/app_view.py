@@ -89,7 +89,7 @@ class AppView(QWidget):
             "background: #b3261e; color: white; font-weight: 700; padding: 6px;"
         )
         self.banner.hide()
-        self.emergency_button = QPushButton("Emergency ON")
+        self.emergency_button = QPushButton("Turn emergency on")
         self.emergency_button.clicked.connect(self._toggle_emergency)
         self.tabs = QTabWidget()
         self.tabs.addTab(self._doors_tab(), "Doors")
@@ -114,7 +114,8 @@ class AppView(QWidget):
     def show_state(self, state: RigState) -> None:
         self._state = state
         self.banner.setVisible(state.emergency)
-        self.emergency_button.setText("Emergency OFF" if state.emergency else "Emergency ON")
+        label = "Turn emergency off" if state.emergency else "Turn emergency on"
+        self.emergency_button.setText(label)
         self._show_door_choices(state)
         self._show_doors(state)
         self._show_cards(state)
@@ -280,6 +281,7 @@ class AppView(QWidget):
             self.filter_decision.currentIndex(),
             self.filter_time.currentIndex(),
             tuple(door.name for door in state.doors),
+            tuple(state.cards),
         )
         if not self._changed("log", key):
             return
@@ -297,6 +299,9 @@ class AppView(QWidget):
             for column, text in enumerate(cells):
                 self.log_table.setItem(row, column, _item(text))
         self.log_status.setText(f"{len(self._rows)} entries")
+        row = self.log_table.currentRow()
+        if row >= 0:
+            self._show_photo(row, 0, -1, -1)
 
     # --- actions ----------------------------------------------------------------------------
 
@@ -310,7 +315,7 @@ class AppView(QWidget):
         return True
 
     def _toggle_emergency(self) -> None:
-        self._need_rig().set_emergency(not self._need_state().emergency)
+        self._need_rig().set_emergency(not self._need_rig().state().emergency)
         self._refresh()
 
     def _add_card(self) -> None:
@@ -381,8 +386,12 @@ class AppView(QWidget):
         path, _ = QFileDialog.getSaveFileName(
             self, "Export access log", "access-log.pdf", "PDF files (*.pdf)"
         )
-        if path:
+        if not path:
+            return
+        try:
             self.export_to(Path(path))
+        except OSError as exc:
+            self.log_status.setText(f"Could not save: {exc.strerror or exc}")
 
     def _refresh(self) -> None:
         self.show_state(self._need_rig().state())

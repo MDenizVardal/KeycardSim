@@ -1,6 +1,8 @@
 from datetime import datetime
 from pathlib import Path
 
+import pytest
+from PySide6.QtWidgets import QFileDialog
 from pytestqt.qtbot import QtBot
 
 from keycardsim.model.pins import Wiring
@@ -35,7 +37,7 @@ def test_banner_follows_emergency(qtbot: QtBot) -> None:
     view.emergency_button.click()
     assert rig.state().emergency
     assert not view.banner.isHidden()
-    assert view.emergency_button.text() == "Emergency OFF"
+    assert view.emergency_button.text() == "Turn emergency off"
 
 
 def test_doors_tab_shows_names_lock_state_and_last_activity(qtbot: QtBot) -> None:
@@ -116,3 +118,40 @@ def test_report_html_lists_every_row_with_its_photo() -> None:
     rig.advance(0.1)
     html = report_html(rig.report(ReportFilters(), START))
     assert "DEADBEEF" in html and "Unknown card" in html and 'src="frame:0"' in html
+
+
+def test_export_to_a_missing_folder_raises(qtbot: QtBot, tmp_path: Path) -> None:
+    view, _ = make_app(qtbot)
+    with pytest.raises(OSError):
+        view.export_to(tmp_path / "missing" / "log.pdf")
+
+
+def test_a_failed_export_shows_could_not_save(
+    qtbot: QtBot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    view, _ = make_app(qtbot)
+    path = str(tmp_path / "missing" / "log.pdf")
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *args: (path, ""))
+    view.export_button.click()
+    assert view.log_status.text().startswith("Could not save")
+
+
+def test_the_photo_preview_follows_the_log_after_a_refill(qtbot: QtBot) -> None:
+    view, rig = make_app(qtbot)
+    two_taps(view, rig)
+    view.log_table.setCurrentCell(1, 0)  # the denied entry, with a photo
+    assert not view.photo.pixmap().isNull()
+    rig.tap("5A641007", 2)  # a newer entry without a photo: row 1 is now the earlier unlock
+    rig.advance(0.1)
+    view.show_state(rig.state())
+    assert view.log_table.currentRow() == 1
+    assert view.log_table.item(1, 5).text() == ""
+    assert view.photo.text() == "No photo for this entry."
+
+
+def test_a_renamed_card_shows_in_the_log(qtbot: QtBot) -> None:
+    view, rig = make_app(qtbot)
+    two_taps(view, rig)
+    rig.rename_card("3E640E07", "Anna")
+    view.show_state(rig.state())
+    assert view.log_table.item(0, 2).text() == "Anna"

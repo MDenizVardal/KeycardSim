@@ -60,3 +60,14 @@ def test_the_chart_paints_in_every_mode(qtbot: QtBot) -> None:
         for x in range(correct.width())
         for y in range(correct.height())
     )
+
+
+def test_the_12_v_bar_says_short_circuit_when_shorted(qtbot: QtBot) -> None:
+    view, rig = make_view(qtbot)
+    rig.set_diode(DiodeMode.BACKWARDS)
+    rig.tap("3E640E07", 1)
+    rig.advance(0.1)
+    assert rig.state().shorted
+    view.show_state(rig.state())
+    assert "SHORT CIRCUIT" in view.bars["12 V"].format()
+    assert "now" not in view.bars["12 V"].format().split("·")[0]

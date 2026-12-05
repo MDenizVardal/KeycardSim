@@ -106,3 +106,19 @@ def test_report_uses_the_session_start() -> None:
     report = rig.report(ReportFilters(), datetime(2026, 12, 5, 9, 5, 0))
     assert [row.uid for row in report.rows] == ["DEADBEEF"]
     assert report.rows[0].time == "2026-12-05 09:00:00"
+
+
+def test_emergency_from_the_app_and_from_the_button_toggle_each_other() -> None:
+    rig = Rig(2, Wiring.DIRECT)
+    rig.set_emergency(True)
+    rig.advance(0.1)
+    assert rig.state().emergency
+    rig.click_button()
+    rig.advance(0.3)
+    assert not rig.state().emergency
+    rig.click_button()
+    rig.advance(0.3)
+    assert rig.state().emergency
+    rig.set_emergency(False)
+    rig.advance(0.1)
+    assert not rig.state().emergency

@@ -7,6 +7,7 @@ from PySide6.QtGui import (
     QDragMoveEvent,
     QDropEvent,
     QPainter,
+    QResizeEvent,
     QShowEvent,
     QWheelEvent,
 )
@@ -29,6 +30,7 @@ class RigView(QGraphicsView):
         self.setAcceptDrops(True)
         self.setTransformationAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
         self._shown = False
+        self._user_zoomed = False
         self._rig: Rig | None = None
         self._drawing: Drawing | None = None
 
@@ -37,6 +39,7 @@ class RigView(QGraphicsView):
         scene = self.scene()
         scene.clear()
         state = rig.state()
+        self._user_zoomed = False
         self._drawing = Drawing(scene, state, rig.click_button)
         self._drawing.show(state)
         scene.setSceneRect(scene.itemsBoundingRect().adjusted(-20, -20, 20, 20))
@@ -74,7 +77,13 @@ class RigView(QGraphicsView):
             self._shown = True
             self.fit()
 
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        if self._shown and not self._user_zoomed:
+            self.fit()
+
     def wheelEvent(self, event: QWheelEvent) -> None:
+        self._user_zoomed = True
         factor = ZOOM_STEP if event.angleDelta().y() > 0 else 1 / ZOOM_STEP
         self.scale(factor, factor)
 

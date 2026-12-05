@@ -46,6 +46,8 @@ def _row_html(index: int, row: ReportRow) -> str:
 
 
 def export_pdf(report: LogReport, path: Path) -> None:
+    with path.open("wb"):  # QPdfWriter hides open failures: raise OSError here instead
+        pass
     document = QTextDocument()
     for index, row in enumerate(report.rows):
         if row.frame is not None:

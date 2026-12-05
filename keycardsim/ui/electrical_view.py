@@ -148,7 +148,7 @@ class ElectricalView(QWidget):
         now, worst = report.now, report.worst
         self._set_bar(
             "12 V", now.amps_12v, worst.amps_12v, parts.ADAPTER_12V_AMPS, "A",
-            found["12 V supply"],
+            found["12 V supply"], shorted=state.shorted,
         )  # fmt: skip
         self._set_bar(
             "5 V", now.amps_5v, worst.amps_5v, parts.PI_SUPPLY_AMPS, "A", found["5 V supply"]
@@ -163,12 +163,20 @@ class ElectricalView(QWidget):
             self._fill_checks(report.checks)
 
     def _set_bar(
-        self, name: str, now: float, worst: float, limit: float, unit: str, check: Check
+        self,
+        name: str,
+        now: float,
+        worst: float,
+        limit: float,
+        unit: str,
+        check: Check,
+        shorted: bool = False,
     ) -> None:
         bar = self.bars[name]
         bar.setValue(round(min(now / limit, 1.0) * 1000))
+        now_text = "SHORT CIRCUIT" if shorted else f"{now:.2f} {unit} now"
         bar.setFormat(
-            f"{name}: {now:.2f} {unit} now · {worst:.2f} {unit} worst · limit {limit:g} {unit}"
+            f"{name}: {now_text} · {worst:.2f} {unit} worst · limit {limit:g} {unit}"
         )
         style = f"QProgressBar::chunk {{ background: {STATUS_COLORS[check.status]}; }}"
         if self._styles.get(name) != style:

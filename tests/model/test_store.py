@@ -86,3 +86,8 @@ def test_emergency_events_are_kept() -> None:
     store = Store(1)
     store.add_emergency(3.0, True, "button")
     assert [(e.time, e.active, e.actor) for e in store.emergencies()] == [(3.0, True, "button")]
+
+
+def test_the_unknown_test_card_uid_is_reserved() -> None:
+    with pytest.raises(ValueError, match="reserved"):
+        Store(2).add_card("deadbeef", "Imposter", Role.GUEST, 1)

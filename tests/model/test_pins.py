@@ -9,6 +9,7 @@ from keycardsim.model.pins import (
     Wiring,
     build_pin_plan,
     effective_wiring,
+    relay_boards,
     roles,
 )
 
@@ -129,3 +130,11 @@ def test_outputs_and_inputs_keep_to_their_side() -> None:
         levels.set_input(Gpio(17), True)
     with pytest.raises(ValueError):
         levels.get(Gpio(4))
+
+
+@pytest.mark.parametrize(
+    ("doors", "boards"),
+    [(1, [2]), (2, [2]), (3, [4]), (4, [4]), (5, [8]), (8, [8]), (9, [8, 8]), (20, [8, 8, 8])],
+)
+def test_relay_boards(doors: int, boards: list[int]) -> None:
+    assert relay_boards(doors) == boards

@@ -24,6 +24,7 @@ from keycardsim.model.pins import (
     ExpanderPin,
     Gpio,
     Output,
+    relay_boards,
     roles,
 )
 from keycardsim.model.rig import DoorState, RigState
@@ -97,9 +98,10 @@ def _loop_path() -> QPainterPath:
     return path
 
 
-def reader_status(door: DoorState) -> str:
+def reader_status(door: DoorState, reinit_fix: bool) -> str:
     if door.reader_deaf:
-        return "disturbed: not reading"
+        hint = "" if reinit_fix else " (Reset to recover)"
+        return f"disturbed: not reading{hint}"
     if door.reinit_recent:
         return "re-initialised"
     if door.reader_card is not None:
@@ -192,6 +194,11 @@ def level_text(state: RigState, pin: Output) -> str:
     return text if ma is None else f"{text} · {ma:.1f} mA"
 
 
+def relay_boards_text(doors: int) -> str:
+    boards = relay_boards(doors)
+    return f"Relay boards: {len(boards)} × {boards[0]}-channel"
+
+
 def photo_times(state: RigState) -> dict[int, float]:
     """Latest photo of each door within the flash time; the log is oldest first."""
     times: dict[int, float] = {}
@@ -220,6 +227,7 @@ class Drawing:
         self._buses: dict[str, list[QGraphicsPathItem]] = {kind: [] for kind in ROUTE_TIPS}
         self.bus_labels: list[QGraphicsSimpleTextItem] = []
         self._names = roles(state.plan)
+        self._door_count = len(state.doors)
         self._build_pi(self._names)
         self.button = self._build_button(on_button)
         self._supply, self.supply_text = self._build_supply()
@@ -305,7 +313,7 @@ class Drawing:
         self._text(unit.title, door.name)
         unit.green.set_lit(door.green)
         unit.red.set_lit(door.red)
-        self._text(unit.status, reader_status(door))
+        self._text(unit.status, reader_status(door, state.reinit_fix))
         if self._changed(unit.contact, "path", door.relay_closed):
             unit.contact.setPath(_contact_path(door.relay_closed))
         self._fill(unit.lock, LOCK_OPEN if door.lock_open else LOCK_SHUT)
@@ -398,6 +406,10 @@ class Drawing:
         supply.setToolTip("12 V adapter, 1.5 A: + to every relay COM, - to every lock")
         self._label("12 V adapter (1.5 A)", 12, SUPPLY_Y + 10, supply, 10)
         text = self._label("0.0 A of 1.5 A", 12, SUPPLY_Y + 40, supply, 10, AMPS_TEXT)
+        self.relay_label = self._label(
+            relay_boards_text(self._door_count), 0, SUPPLY_Y + 88, None, 9, MUTED
+        )
+        self.relay_label.setToolTip("JD-VCC from 5 V; inputs active low")
         return supply, text
 
     def _build_expanders(self, count: int) -> list[QGraphicsRectItem]:

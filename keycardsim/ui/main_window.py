@@ -37,6 +37,7 @@ class MainWindow(QMainWindow):
         self.setWindowIcon(make_icon())
         self.rooms = QSpinBox()
         self.rooms.setRange(1, MAX_ROOMS)
+        self.rooms.setKeyboardTracking(False)
         self.rooms.setValue(rooms)
         self.wiring = QComboBox()
         for wiring in Wiring:

@@ -76,6 +76,8 @@ class Store:
 
     def add_card(self, uid: str, label: str, role: Role, door_id: int | None) -> Card:
         uid = normalize_uid(uid)
+        if uid == UNKNOWN_UID:
+            raise ValueError(f"{UNKNOWN_UID} is reserved for the unknown test card")
         if uid in self._cards:
             raise ValueError(f"card {uid} already exists")
         card = Card(uid, _name(label), role, self._card_door(role, door_id), active=True)

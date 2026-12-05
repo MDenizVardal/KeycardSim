@@ -134,6 +134,15 @@ def build_pin_plan(doors: int, wiring: Wiring) -> PinPlan:
     return PinPlan(plan, wiring, expanders)
 
 
+def relay_boards(doors: int) -> list[int]:
+    """Channel count of each relay board: 2 up to 2 doors, 4 up to 4, else 8-channel boards."""
+    if doors <= 2:
+        return [2]
+    if doors <= 4:
+        return [4]
+    return [8] * -(-doors // 8)
+
+
 def roles(plan: PinPlan) -> dict[Output, str]:
     """What each used pin does, for tooltips."""
     names: dict[Output, str] = {}
