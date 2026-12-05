@@ -39,6 +39,7 @@ KeycardSim/
   keycardsim/
     __main__.py         python -m keycardsim
     model/              plain Python, no Qt
+      records.py        Door, Card, Frame, LogEntry and the enums they use
       clock.py
       pins.py
       devices.py
@@ -52,10 +53,14 @@ KeycardSim/
       rig.py
     ui/
       main_window.py
-      rig_view.py
+      rig_view.py       the zoomable view, card drops, button clicks
+      drawing.py        the scene items of the rig and how they change with RigState
+      card_tray.py
       app_view.py
+      frame_image.py    draws a camera Frame as an image
       pdf_export.py     draws a LogReport into a PDF (QPdfWriter)
       electrical_view.py
+      icon.py           the app icon; also writes the .ico for the build
   tests/
     model/
     ui/
@@ -163,8 +168,8 @@ set inputs (GPIO22). The model raises if either side writes the other's pins.
   then releases 0.2 s later.
 - **Camera:** `capture(door, time, uid) -> Frame`. A frame is data (door name, time, UID); the UI draws it.
   The model makes no images.
-- **MCP23017:** holds its 16 output levels and counts I2C writes, with the time of the last write, so the
-  SDA/SCL wires can flash.
+- **MCP23017:** counts I2C writes, with the time of the last write, so the SDA/SCL wires can flash. The levels
+  of its 16 outputs live in `PinLevels` with every other pin.
 
 ### 3.5 Rules (`rules.py`)
 `decide(card, door_id, emergency) -> Verdict(decision, reason, photo)`. First match wins:
@@ -213,9 +218,10 @@ still runs every step in order.
 - **Emergency on:** energize every lock for at most 15 s, then release them; emergency stays active. Every scan
   unlocks for 3 s (rule 1).
 - **Emergency off:** release every lock now. The app's switch calls the same `set_emergency(active, actor)`.
-- **Interference:** when interference is on, every relay change calls `disturb()` on every reader. When the
-  re-init fix is on, every relay change (re)starts a 0.3 s timer that calls `reinit()` on every reader. With
-  the fix off, the readers stay deaf until Reset. The fix switch only acts while interference is on.
+- **Interference:** when interference is on, every relay change calls `disturb()` on every reader.
+- **Re-init fix:** when the fix is on, every relay change (re)starts a 0.3 s timer that calls `reinit()` on
+  every reader, as the real program does, whether or not interference is on. With interference on and the fix
+  off, the readers stay deaf until Reset.
 - **Expander doors:** outputs on `ExpanderPin`s, chip selects included, are written through their MCP23017
   (one I2C write per change).
 
