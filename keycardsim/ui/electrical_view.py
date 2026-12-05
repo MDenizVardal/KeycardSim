@@ -32,7 +32,7 @@ DIODE_LABELS = {
     DiodeMode.MISSING: "Missing",
     DiodeMode.BACKWARDS: "Backwards",
 }
-STATUS_COLORS = {Status.OK: "#3ddc84", Status.FLAGGED: "#ff6b6b", Status.NOTE: "#9aa4b5"}
+STATUS_COLORS = {Status.OK: "#15803d", Status.FLAGGED: "#dc2626", Status.NOTE: "#5f6b7a"}
 CHART_MS = 12.0
 CHART_TEXT = {
     DiodeMode.MISSING: "Arcs over: the current stops in microseconds",
@@ -55,17 +55,17 @@ class ReleaseChart(QWidget):
     def paintEvent(self, event: QPaintEvent) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.fillRect(self.rect(), QColor("#151a22"))
+        painter.fillRect(self.rect(), QColor("#ffffff"))
         area = QRectF(self.rect()).adjusted(44, 12, -12, -28)
-        painter.setPen(QPen(QColor("#596273"), 1))
+        painter.setPen(QPen(QColor("#9aa5b1"), 1))
         painter.drawRect(area)
-        painter.setPen(QColor("#e8ecf2"))
+        painter.setPen(QColor("#1f2933"))
         painter.drawText(QPointF(4, area.top() + 10), f"{parts.LOCK_AMPS:.1f} A")
         painter.drawText(QPointF(4, area.bottom()), "0 A")
         painter.drawText(QPointF(area.left(), area.bottom() + 18), "0 ms")
         painter.drawText(QPointF(area.right() - 40, area.bottom() + 18), f"{CHART_MS:.0f} ms")
         if self.mode is not DiodeMode.CORRECT:
-            painter.setPen(QColor("#ff6b6b"))
+            painter.setPen(QColor("#dc2626"))
             painter.drawText(area, Qt.AlignmentFlag.AlignCenter, CHART_TEXT[self.mode])
             painter.end()
             return
@@ -82,8 +82,9 @@ class ReleaseChart(QWidget):
         painter.drawPath(path)
         stop_ms = release_stop_seconds() * 1000
         stop_x = area.left() + area.width() * stop_ms / CHART_MS
-        painter.setPen(QPen(QColor("#9aa4b5"), 1, Qt.PenStyle.DashLine))
+        painter.setPen(QPen(QColor("#9aa5b1"), 1, Qt.PenStyle.DashLine))
         painter.drawLine(QPointF(stop_x, area.top()), QPointF(stop_x, area.bottom()))
+        painter.setPen(QColor("#1f2933"))
         painter.drawText(QPointF(stop_x + 4, area.top() + 24), f"{stop_ms:.1f} ms")
         painter.end()
 

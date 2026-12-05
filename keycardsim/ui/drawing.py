@@ -34,14 +34,18 @@ GRID_COLUMNS = 4
 ARC_SECONDS = 0.4
 PHOTO_FLASH_SECONDS = 0.5
 
-INK, MUTED, PANEL, BOARD, OUTLINE = "#e8ecf2", "#9aa4b5", "#1b2029", "#1f6f43", "#0e1116"
+INK, MUTED, LIGHT = "#1f2933", "#5f6b7a", "#e8ecf2"  # LIGHT: text on coloured parts
+CARD, CARD_EDGE, SHORT_FILL = "#f3f4f6", "#c7ccd4", "#fde2e2"
+BOARD, OUTLINE = "#1f6f43", "#0e1116"
 PIN_ON, PIN_OFF = "#ffd84d", "#3a3f4b"
-GREEN_ON, GREEN_OFF = "#3ddc84", "#16331d"
-RED_ON, RED_OFF = "#ff4545", "#3a1717"
-WIRE_ON, WIRE_OFF = "#ffd84d", "#596273"
-SPI_COLOR, I2C_ON, I2C_OFF = "#4d8dff", "#e0c3ff", "#7b5cc4"
-POWER_ON, POWER_OFF, SHORT = "#ff8c1a", "#7a2e2e", "#ff2d2d"
-V5_ON, V5_OFF = "#ff4545", "#5c2a2a"
+GREEN_ON, GREEN_OFF = "#3ddc84", "#bfe3cb"
+RED_ON, RED_OFF = "#dc2626", "#f3c4c4"
+CAMERA_ON, CAMERA_OFF = "#fbbf24", "#6b7280"
+WIRE_ON, WIRE_OFF = "#d97706", "#9aa5b1"
+SPI_COLOR, I2C_ON, I2C_OFF = "#2563eb", "#7c3aed", "#c4b5fd"
+POWER_ON, POWER_OFF, SHORT = "#ea580c", "#f6c9a8", "#dc2626"
+V5_ON, V5_OFF = "#dc2626", "#f3b4b4"
+AMPS_TEXT = "#b45309"
 RAIL_COLORS = {"3V3": "#ff9f43", "5V": "#ff4545", "GND": "#111111"}
 BUTTON_UP, BUTTON_DOWN = "#b3261e", "#ff6b5e"
 LOCK_OPEN, LOCK_SHUT = "#1f7a45", "#3a3f4b"
@@ -293,7 +297,7 @@ class Drawing:
         energized = any(door.relay_closed for door in state.doors)
         for item in self._buses["v5"]:
             self._line(item, V5_ON if energized else V5_OFF, 3)
-        self._fill(self._supply, "#5c1414" if state.shorted else PANEL)
+        self._fill(self._supply, SHORT_FILL if state.shorted else CARD)
         amps = state.electrical.now.amps_12v
         self._text(self.supply_text, "SHORT CIRCUIT" if state.shorted else f"{amps:.1f} A of 1.5 A")
 
@@ -361,7 +365,7 @@ class Drawing:
 
     def _build_pi(self, names: dict[Output, str]) -> None:
         board = self._scene.addRect(QRectF(0, 0, 230, 440), _pen(OUTLINE, 1), QColor(BOARD))
-        self._label("Raspberry Pi 4", 12, 10, board, 11)
+        self._label("Raspberry Pi 4", 12, 10, board, 11, LIGHT)
         self._label("40-pin header", 12, 30, board, 8, "#bfe6cf")
         for physical in range(1, 41):
             x = 150 + ((physical - 1) % 2) * 22
@@ -389,11 +393,11 @@ class Drawing:
 
     def _build_supply(self) -> tuple[QGraphicsRectItem, QGraphicsSimpleTextItem]:
         supply = self._scene.addRect(
-            QRectF(0, SUPPLY_Y, 230, 80), _pen(OUTLINE, 1), QColor(PANEL)
+            QRectF(0, SUPPLY_Y, 230, 80), _pen(OUTLINE, 1), QColor(CARD)
         )
         supply.setToolTip("12 V adapter, 1.5 A: + to every relay COM, - to every lock")
         self._label("12 V adapter (1.5 A)", 12, SUPPLY_Y + 10, supply, 10)
-        text = self._label("0.0 A of 1.5 A", 12, SUPPLY_Y + 40, supply, 10, POWER_ON)
+        text = self._label("0.0 A of 1.5 A", 12, SUPPLY_Y + 40, supply, 10, AMPS_TEXT)
         return supply, text
 
     def _build_expanders(self, count: int) -> list[QGraphicsRectItem]:
@@ -406,7 +410,7 @@ class Drawing:
             )
             chip.setZValue(1)  # wires from the header pass behind it
             chip.setToolTip(f"MCP23017 at 0x{address:02X}: 16 outputs, 4 doors")
-            self._label(f"MCP23017 0x{address:02X}", 258, y + 4, chip, 8)
+            self._label(f"MCP23017 0x{address:02X}", 258, y + 4, chip, 8, LIGHT)
             for n in range(16):
                 lamp = Lamp(QRectF(256 + (n % 8) * 11, y + 24 + (n // 8) * 16, 9, 9),
                             PIN_ON, PIN_OFF, chip)  # fmt: skip
@@ -421,14 +425,14 @@ class Drawing:
     def _build_hub(self) -> QGraphicsRectItem:
         hub = self._scene.addRect(QRectF(250, 470, 100, 44), _pen(OUTLINE, 1), QColor("#2b2f3a"))
         hub.setToolTip("Powered USB hub: the Pi 4 has 4 USB ports, one camera per door")
-        self._label("USB hub\n(powered)", 262, 476, hub, 8)
+        self._label("USB hub\n(powered)", 262, 476, hub, 8, LIGHT)
         return hub
 
     def _build_unit(self, door: DoorState, origin: QPointF) -> DoorUnit:
         frame = QGraphicsRectItem(0, 0, UNIT_W, UNIT_H)
         frame.setPos(origin)
-        frame.setPen(_pen("#2c3340", 1))
-        frame.setBrush(QColor(PANEL))
+        frame.setPen(_pen(CARD_EDGE, 1))
+        frame.setBrush(QColor(CARD))
         self._scene.addItem(frame)
         title = self._label(door.name, 8, 6, frame, 10)
         reader = QGraphicsRectItem(8, 30, 88, 56, frame)
@@ -436,26 +440,26 @@ class Drawing:
         reader.setPen(_pen(OUTLINE, 1))
         reader.setData(READER_KEY, door.id)
         reader.setToolTip(f"RC522 reader of door {door.id}: drop a card here")
-        self._label("RC522", 30, 50, reader, 9)
+        self._label("RC522", 30, 50, reader, 9, LIGHT)
         status = self._label("ready", 8, 92, frame, 8, MUTED)
         green = Lamp(QRectF(108, 34, 16, 16), GREEN_ON, GREEN_OFF, frame)
         green.setToolTip("green LED, 220 ohm resistor")
         red = Lamp(QRectF(132, 34, 16, 16), RED_ON, RED_OFF, frame)
         red.setToolTip("red LED, 220 ohm resistor")
-        camera = Lamp(QRectF(176, 30, 24, 24), INK, "#2b2f3a", frame)
+        camera = Lamp(QRectF(176, 30, 24, 24), CAMERA_ON, CAMERA_OFF, frame)
         camera.setToolTip(f"USB camera of door {door.id}: flashes when it takes a photo")
         self._label("CAM", 153, 37, frame, 7, MUTED)
         relay = QGraphicsRectItem(108, 60, 100, 40, frame)
         relay.setBrush(QColor("#2a3a5c"))
         relay.setPen(_pen(OUTLINE, 1))
         relay.setToolTip("relay channel: COM, NO; input active low")
-        self._label("relay", 160, 64, relay, 8)
+        self._label("relay", 160, 64, relay, 8, LIGHT)
         contact = QGraphicsPathItem(_contact_path(False), frame)
         contact.setPen(_pen(INK, 2))
         lock = QGraphicsRectItem(108, 120, 100, 50, frame)
         lock.setPen(_pen(OUTLINE, 1))
         lock.setToolTip("12 V lock, 0.8 A, power to open")
-        lock_text = self._label("LOCKED", 128, 136, lock, 10)
+        lock_text = self._label("LOCKED", 128, 136, lock, 10, LIGHT)
         diode = QGraphicsPathItem(_diode_path(DiodeMode.CORRECT), frame)
         diode.setPen(_pen(INK, 1.5))
         diode.setBrush(QColor(INK))
@@ -463,7 +467,7 @@ class Drawing:
         diode_text = self._label("", 60, 172, frame, 8, RED_ON)
         loop = QGraphicsPathItem(_loop_path(), frame)
         loop.setPen(QPen(Qt.PenStyle.NoPen))
-        arc = self._label("arc!", 152, 102, frame, 9, PIN_ON)
+        arc = self._label("arc!", 152, 102, frame, 9, SHORT)
         arc.setVisible(False)
         return DoorUnit(
             title, reader, status, green, red, camera, contact, lock, lock_text, diode,

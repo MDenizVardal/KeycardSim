@@ -60,7 +60,7 @@ def _item(text: str, key: object = None, editable: bool = False) -> QTableWidget
 
 def _error_label() -> QLabel:
     label = QLabel()
-    label.setStyleSheet("color: #ff6b6b;")
+    label.setStyleSheet("color: #dc2626;")
     label.setWordWrap(True)
     return label
 

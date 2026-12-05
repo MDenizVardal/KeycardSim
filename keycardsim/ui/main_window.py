@@ -47,7 +47,7 @@ class MainWindow(QMainWindow):
         self.reset_button = QPushButton("Reset")
         self.clock_label = QLabel()
         self.notice = QLabel()
-        self.notice.setStyleSheet("color: #ffb347; font-weight: 700;")
+        self.notice.setStyleSheet("color: #b45309; font-weight: 700;")
         self.rig_view = RigView()
         self.tray = CardTray()
         self.app_view = AppView()
